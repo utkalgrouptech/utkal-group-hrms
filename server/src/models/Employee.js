@@ -1,0 +1,565 @@
+
+import mongoose from "mongoose";
+
+const { Schema } = mongoose;
+
+// Reusable address structure
+const addressSchema = new Schema(
+  {
+    address: String,
+    city: String,
+    district: String,
+    state: String,
+    pin: String,
+    phoneNo: String,
+  },
+  { _id: false }
+);
+
+const educationSchema = new Schema(
+  {
+    institution: String,
+    degreeExamPassed: String,
+    from: String,
+    to: String,
+    durationOfCourse: String,
+    majorSubject: String,
+    percentageOfMarks: String,
+
+    // Education certificate upload
+    certificateFileName: {
+      type: String,
+      default: "",
+    },
+    certificateFilePath: {
+      type: String,
+      default: "",
+    },
+    certificateUploadedAt: {
+      type: Date,
+      default: null,
+    },
+  },
+  { _id: false }
+);
+
+// Training and membership
+const trainingSchema = new Schema(
+  {
+    institution: String,
+    natureOfTrainingMembership: String,
+    durationOfTraining: String,
+  },
+  { _id: false }
+);
+
+// Languages
+const languageSchema = new Schema(
+  {
+    language: String,
+    speak: Boolean,
+    read: Boolean,
+    write: Boolean,
+  },
+  { _id: false }
+);
+
+// Previous employment
+const previousEmploymentSchema = new Schema(
+  {
+    employerName: String,
+    address: String,
+    from: String,
+    to: String,
+    lastSalaryDrawnCTC: String,
+    natureOfWork: String,
+    reasonForLeaving: String,
+  },
+  { _id: false }
+);
+
+// Family details
+const familyMemberSchema = new Schema(
+  {
+    name: String,
+    dob: String,
+    sex: String,
+    qualification: String,
+    occupation: String,
+    address: String,
+    relationship: String,
+    dateOfMarriage: String,
+  },
+  { _id: false }
+);
+
+// Identity document details
+const identityDocumentSchema = new Schema(
+  {
+    documentType: {
+      type: String,
+      enum: [ "Aadhaar Card","PAN Card", "Passport", "Driving License"],
+    },
+    idNumber: String,
+    dateOfIssue: String,
+    validUpto: String,
+    placeOfIssue: String,
+    countryOfIssue: String,
+  },
+  { _id: false }
+);
+
+// Uploaded document information
+const uploadedDocumentSchema = new Schema(
+  {
+    documentName: String,
+    fileName: String,
+    filePath: String,
+    uploadedAt: Date,
+    status: {
+      type: String,
+      enum: ["PENDING", "UPLOADED", "VERIFIED", "REJECTED"],
+      default: "PENDING",
+    },
+    remarks: String,
+  }
+);
+
+// Joining document checklist (Page 1)
+const joiningChecklistSchema = new Schema(
+  {
+    joiningForm: Boolean,
+    employeeDetailsServiceRecord: Boolean,
+    termsAndConditionAcceptance: Boolean,
+    annexure1: Boolean,
+    penaltiesAndPunishmentAcceptance: Boolean,
+    ppeAndUniformAcceptance: Boolean,
+    acceptanceOfPolicies: Boolean,
+    exitForm: Boolean,
+    employeeDocuments: Boolean,
+    aadhaarCardCopy: Boolean,
+    panCardCopy: Boolean,
+    passportPhotographs: Boolean,
+    bankDetailProof: Boolean,
+    educationCertificateCopy: Boolean,
+    medicalFitnessCertificate: Boolean,
+    policeVerification: Boolean,
+    selfDeclaration: Boolean,
+    offerLetterAcceptanceCopy: Boolean,
+    inductionRegistrationFeeStructure: Boolean,
+    salaryBreakupSheet: Boolean,
+    annexureDetails: Boolean,
+    leaveCriteria: Boolean,
+  },
+  { _id: false }
+);
+
+// Office assets / PPE
+const assetSchema = new Schema(
+  {
+    product: String,
+    size: String,
+    pair: String,
+    status: String,
+    confirmation: String,
+  },
+  { _id: false }
+);
+
+const employeeSchema = new Schema(
+  {
+    // Employee identification
+    employeeId: {
+      type: String,
+      unique: true,
+      sparse: true,
+      trim: true,
+    },
+
+    plantEmployeeCode: {
+  type: String,
+  trim: true,
+  default: "",
+},
+
+    // Personal particulars (Pages 2-3)
+    personalDetails: {
+    name: {
+  type: String,
+  required: function () {
+    return this.status !== "DRAFT";
+  },
+  trim: true,
+  default: "",
+},
+      aliases: String,
+      fatherMotherSpouseName: String,
+      dateOfJoining: Date,
+      bloodGroup: String,
+      dateOfBirthWords: String,
+      dob: Date,
+      birthPlace: String,
+      state: String,
+      nationality: String,
+      religion: String,
+      category: String,
+      identificationMarks: String,
+      photograph: String,
+
+      nextKin: {
+        name: String,
+        relationship: String,
+        address: String,
+      },
+    },
+
+    // Address details
+    addresses: {
+      present: addressSchema,
+      permanent: addressSchema,
+    },
+
+    // Education, training and languages
+    educationDetails: [educationSchema],
+    trainingMemberships: [trainingSchema],
+    languagesKnown: [languageSchema],
+
+    // Previous employment
+    previousEmployments: [previousEmploymentSchema],
+
+    // Family particulars
+    familyDetails: {
+      spouse: familyMemberSchema,
+      children: [familyMemberSchema],
+      parentsAndDependents: [familyMemberSchema],
+    },
+
+    // Other details (Page 5)
+  otherDetails: {
+  identityDocuments: [identityDocumentSchema],
+  hobbiesInterests: String,
+  awardsAchievements: String,
+  personalEmailAddress: String,
+
+  // Page 5 declaration and signatures
+  declarationSignature: {
+    type: String,
+    default: "",
+  },
+  declarationDate: {
+    type: Date,
+    default: null,
+  },
+  declarationPlace: {
+    type: String,
+    default: "",
+  },
+
+  authorizedSignatoryName: {
+    type: String,
+    default: "",
+  },
+  authorizedSignatoryDesignation: {
+    type: String,
+    default: "",
+  },
+  authorizedSignatorySignature: {
+    type: String,
+    default: "",
+  },
+},
+    // Joining / employment information
+    employmentDetails: {
+  company: {
+    type: String,
+    enum: ["UTKAL", "UCL", "TOPFRONT"],
+    required: true,
+  },
+
+  joinedAt: String,
+  designation: String,
+  clientSite: String,
+  siteLocation: String,
+  offerLetterDate: Date,
+  offerLetterAcceptance: String,
+},
+
+    // Joining documents
+    joiningChecklist: joiningChecklistSchema,
+    uploadedDocuments: [uploadedDocumentSchema],
+
+    // Terms and policy acceptance (Pages 6-10)
+policyAcceptance: {
+  // Keep existing fields for compatibility
+  termsAndConditions: Boolean,
+  leavePolicy: Boolean,
+  dutyAndOvertimePolicy: Boolean,
+  penaltiesAndPunishmentPolicy: Boolean,
+  acceptanceDate: Date,
+  employeeSignature: String,
+
+  // Pages 6–7: Terms & Conditions signatures
+  termsSignatureAfterSection3: {
+    type: String,
+    default: "",
+  },
+  termsSignatureAfterSection7: {
+    type: String,
+    default: "",
+  },
+
+  // Page 9: Salary, Leave and OT policy
+  salaryLeaveOtSignature: {
+    type: String,
+    default: "",
+  },
+  salaryLeaveOtDate: {
+    type: Date,
+    default: null,
+  },
+  salaryLeaveOtPlace: {
+    type: String,
+    default: "",
+  },
+
+  // Page 10: Penalties & Punishment
+  penaltiesEmployeeName: {
+    type: String,
+    default: "",
+  },
+  penaltiesEmployeeId: {
+    type: String,
+    default: "",
+  },
+  penaltiesSignature: {
+    type: String,
+    default: "",
+  },
+  penaltiesDate: {
+    type: Date,
+    default: null,
+  },
+  penaltiesPlace: {
+    type: String,
+    default: "",
+  },
+},
+
+    // PPE and uniform declaration (Page 11)
+    assetsIssued: [assetSchema],
+
+   assetDeclaration: {
+  receivedDate: Date,
+
+  employeeSignature: {
+    type: String,
+    default: "",
+  },
+
+  employeeName: {
+    type: String,
+    default: "",
+  },
+
+  employeeCode: {
+    type: String,
+    default: "",
+  },
+
+  clientSite: {
+    type: String,
+    default: "",
+  },
+
+  signatureDate: {
+    type: Date,
+    default: null,
+  },
+
+  declarationPlace: {
+    type: String,
+    default: "",
+  },
+},
+
+    // Employee declaration (Page 12)
+  employeeDeclaration: {
+  // Existing declaration fields
+  noBribe: Boolean,
+  noCriminalCase: Boolean,
+  noAlcoholOrDrugs: Boolean,
+  declarationDate: Date,
+  signature: String,
+
+  // Additional details from original joining kit
+  employeeName: {
+    type: String,
+    default: "",
+  },
+
+  parentName: {
+    type: String,
+    default: "",
+  },
+
+  age: {
+    type: String,
+    default: "",
+  },
+
+  residentialAddress: {
+    type: String,
+    default: "",
+  },
+},
+    // Form submission and HR workflow
+    status: {
+      type: String,
+      enum: [
+        "DRAFT",
+        "SUBMITTED",
+        "UNDER_VERIFICATION",
+        "CORRECTION_REQUIRED",
+        "APPROVED",
+        "REJECTED",
+      ],
+      default: "DRAFT",
+    },
+
+    createdBy: {
+      type: Schema.Types.ObjectId,
+      ref: "Admin",
+    },
+
+    verifiedBy: {
+      type: Schema.Types.ObjectId,
+      ref: "Admin",
+    },
+
+    verifiedAt: {
+  type: Date,
+  default: null,
+},
+
+correctionRemarks: {
+  type: String,
+  default: "",
+},
+
+correctionRequestedBy: {
+  type: Schema.Types.ObjectId,
+  ref: "Admin",
+  default: null,
+},
+
+correctionRequestedAt: {
+  type: Date,
+  default: null,
+},
+
+resubmittedBy: {
+  type: Schema.Types.ObjectId,
+  ref: "Admin",
+  default: null,
+},
+resubmittedAt: {
+  type: Date,
+  default: null,
+},
+
+
+rejectedBy: {
+  type: mongoose.Schema.Types.ObjectId,
+  ref: "Admin",
+  default: null,
+},
+
+rejectedAt: {
+  type: Date,
+  default: null,
+},
+
+rejectionReason: {
+  type: String,
+  trim: true,
+  default: "",
+},
+
+
+    approvedBy: {
+      type: Schema.Types.ObjectId,
+      ref: "Admin",
+      default: null,
+    },
+    
+
+approvedWithDocumentException: {
+  type: Boolean,
+  default: false,
+},
+
+approvalExceptionReason: {
+  type: String,
+  trim: true,
+  default: "",
+},
+
+approvalExceptionBy: {
+  type: mongoose.Schema.Types.ObjectId,
+  ref: "Admin",
+  default: null,
+},
+
+approvalExceptionAt: {
+  type: Date,
+  default: null,
+},
+
+    isActive: {
+  type: Boolean,
+  default: true,
+},
+
+deactivatedAt: {
+  type: Date,
+  default: null,
+},
+
+deactivatedBy: {
+  type: Schema.Types.ObjectId,
+  ref: "Admin",
+  default: null,
+},
+
+    verificationRemarks: String,
+    approvalDate: {
+  type: Date,
+  default: null,
+},
+
+
+joiningKitPdfPath: {
+  type: String,
+  default: "",
+},
+
+joiningKitGeneratedAt: {
+  type: Date,
+  default: null,
+},
+
+joiningKitGenerationError: {
+  type: String,
+  default: "",
+},
+
+
+  },
+  {
+    timestamps: true,
+  }
+);
+
+const Employee = mongoose.model("Employee", employeeSchema);
+
+export default Employee;

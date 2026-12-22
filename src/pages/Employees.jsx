@@ -1,231 +1,515 @@
-import { useMemo, useState } from "react";
-import { useData } from "../context/DataContext";
-import { useAuth, ROLES } from "../context/AuthContext";
-import { DEPARTMENTS } from "../data/mockData";
-import Badge from "../components/ui/Badge";
-import Modal from "../components/ui/Modal";
 
-const EMPTY_FORM = {
-  name: "",
-  role: "",
-  department: DEPARTMENTS[0],
-  email: "",
-  phone: "",
-  joinDate: new Date().toISOString().slice(0, 10),
-  status: "Active",
-  salary: 20000,
-  avatarColor: "#7C3AED",
+import { useCallback, useEffect, useState } from "react";
+import { useSearchParams } from "react-router-dom";
+import api from "../api/axios";
+import { useAuth, ROLES } from "../context/AuthContext";
+import Badge from "../components/ui/Badge";
+
+const STATUS_OPTIONS = [
+  { value: "", label: "All joining statuses" },
+  { value: "DRAFT", label: "Draft" },
+  { value: "SUBMITTED", label: "Submitted" },
+  { value: "UNDER_VERIFICATION", label: "Under verification" },
+  { value: "CORRECTION_REQUIRED", label: "Correction required" },
+  { value: "APPROVED", label: "Approved" },
+  { value: "REJECTED", label: "Rejected" },
+];
+
+const getName = (employee) =>
+  employee.personalDetails?.name || "Unnamed employee";
+
+const formatDate = (date) => {
+  if (!date) return "—";
+  const parsed = new Date(date);
+  return Number.isNaN(parsed.getTime())
+    ? "—"
+    : parsed.toLocaleDateString("en-IN", {
+        day: "2-digit",
+        month: "short",
+        year: "numeric",
+      });
 };
+
+const getStatusLabel = (status) =>
+  STATUS_OPTIONS.find((option) => option.value === status)?.label ||
+  status ||
+  "Unknown";
+
+function DetailItem({ label, value }) {
+  return (
+    <div className="rounded-lg border border-ink-100 p-3 dark:border-ink-800">
+      <p className="text-xs text-ink-400">{label}</p>
+      <p className="mt-1 break-words text-sm font-medium text-ink-800 dark:text-ink-100">
+        {value || "—"}
+      </p>
+    </div>
+  );
+}
 
 export default function Employees() {
   const { user } = useAuth();
-  const { employees, addEmployee, updateEmployee, deleteEmployee } = useData();
-  const canDelete = user.role === ROLES.ADMIN;
 
-  const [query, setQuery] = useState("");
-  const [deptFilter, setDeptFilter] = useState("All");
-  const [modalOpen, setModalOpen] = useState(false);
-  const [editingId, setEditingId] = useState(null);
-  const [form, setForm] = useState(EMPTY_FORM);
-  const [confirmDeleteId, setConfirmDeleteId] = useState(null);
+  const isSiteHR = user?.role === ROLES.HR;
+  const canManage = [ROLES.SUPER_ADMIN, ROLES.ADMIN].includes(user?.role);
 
-  const filtered = useMemo(() => {
-    return employees.filter((e) => {
-      const matchesQuery =
-        e.name.toLowerCase().includes(query.toLowerCase()) ||
-        e.role.toLowerCase().includes(query.toLowerCase());
-      const matchesDept = deptFilter === "All" || e.department === deptFilter;
-      return matchesQuery && matchesDept;
-    });
-  }, [employees, query, deptFilter]);
+  const [employees, setEmployees] = useState([]);
+  const [search, setSearch] = useState("");
+ const [searchParams] = useSearchParams();
 
-  function openAdd() {
-    setEditingId(null);
-    setForm(EMPTY_FORM);
-    setModalOpen(true);
-  }
+const urlStatus = searchParams.get("status") || "";
 
-  function openEdit(emp) {
-    setEditingId(emp.id);
-    setForm(emp);
-    setModalOpen(true);
-  }
+const [status, setStatus] = useState(urlStatus);
+  const [activeFilter, setActiveFilter] = useState("true");
+  const [page, setPage] = useState(1);
 
-  function handleSubmit(e) {
-    e.preventDefault();
-    if (editingId) {
-      updateEmployee(editingId, form);
-    } else {
-      addEmployee(form);
+  const [pagination, setPagination] = useState({
+    totalEmployees: 0,
+    totalPages: 1,
+  });
+
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [actionLoading, setActionLoading] = useState("");
+
+  const [selectedEmployee, setSelectedEmployee] = useState(null);
+  const [detailsLoading, setDetailsLoading] = useState(false);
+  const [detailsError, setDetailsError] = useState("");
+     
+  useEffect(() => {
+  setStatus(urlStatus);
+  setPage(1);
+}, [urlStatus]);
+
+  const fetchEmployees = useCallback(async () => {
+    try {
+      setLoading(true);
+      setError("");
+
+      const params = {
+        page,
+        limit: 10,
+        search: search.trim() || undefined,
+        status: status || undefined,
+        isActive: activeFilter || undefined,
+      };
+
+      const response = await api.get("/employees", { params });
+      const data = response.data;
+
+      setEmployees(data.employees || []);
+      setPagination({
+        totalEmployees: data.totalEmployees || 0,
+        totalPages: data.totalPages || 1,
+      });
+    } catch (err) {
+      setError(
+        err.response?.data?.message ||
+          "Unable to load employees. Please try again."
+      );
+    } finally {
+      setLoading(false);
     }
-    setModalOpen(false);
-  }
+  }, [page, search, status, activeFilter]);
+
+  useEffect(() => {
+    fetchEmployees();
+  }, [fetchEmployees]);
+
+  useEffect(() => {
+    setPage(1);
+  }, [search, status, activeFilter]);
+
+  const handleViewEmployee = async (employeeId) => {
+    try {
+      setSelectedEmployee(null);
+      setDetailsError("");
+      setDetailsLoading(true);
+
+      const response = await api.get(`/employees/${employeeId}`);
+      setSelectedEmployee(response.data.employee);
+    } catch (err) {
+      setDetailsError(
+        err.response?.data?.message ||
+          "Unable to load employee details."
+      );
+    } finally {
+      setDetailsLoading(false);
+    }
+  };
+
+  const handleToggleActive = async (employee) => {
+    const employeeId = employee._id;
+    const currentlyActive = employee.isActive;
+
+    const confirmed = window.confirm(
+      currentlyActive
+        ? `Deactivate ${getName(employee)}?`
+        : `Activate ${getName(employee)}?`
+    );
+
+    if (!confirmed) return;
+
+    try {
+      setActionLoading(employeeId);
+      setError("");
+
+      if (currentlyActive) {
+        await api.patch(`/employees/${employeeId}/deactivate`);
+      } else {
+        await api.patch(`/employees/${employeeId}/activate`);
+      }
+
+      await fetchEmployees();
+    } catch (err) {
+      setError(
+        err.response?.data?.message ||
+          "Unable to update employee status."
+      );
+    } finally {
+      setActionLoading("");
+    }
+  };
+
+  const changePage = (nextPage) => {
+    if (nextPage >= 1 && nextPage <= pagination.totalPages) {
+      setPage(nextPage);
+    }
+  };
 
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap gap-3">
-          <input
-            className="input max-w-xs"
-            placeholder="Search by name or role..."
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-          />
-          <select className="input max-w-[180px]" value={deptFilter} onChange={(e) => setDeptFilter(e.target.value)}>
-            <option value="All">All departments</option>
-            {DEPARTMENTS.map((d) => (
-              <option key={d} value={d}>{d}</option>
-            ))}
-          </select>
+        <div>
+          <h2 className="text-lg font-semibold text-ink-900 dark:text-white">
+            Employee Directory
+          </h2>
+          <p className="mt-1 text-sm text-ink-500 dark:text-ink-400">
+            View and manage employee records and joining status.
+          </p>
         </div>
-        <button className="btn-primary" onClick={openAdd}>+ Add employee</button>
+
+        <div className="rounded-xl border border-ink-100 bg-white px-4 py-2 dark:border-ink-800 dark:bg-ink-900">
+          <p className="text-xs text-ink-500 dark:text-ink-400">
+            Total employees
+          </p>
+          <p className="text-xl font-semibold text-ink-900 dark:text-white">
+            {pagination.totalEmployees}
+          </p>
+        </div>
       </div>
 
-      <div className="card overflow-x-auto">
-        <table className="w-full text-sm min-w-[720px]">
-          <thead>
-            <tr className="text-left text-xs text-ink-400 border-b border-ink-100 dark:border-ink-800">
-              <th className="p-4 font-medium">Employee</th>
-              <th className="p-4 font-medium">Department</th>
-              <th className="p-4 font-medium">Email</th>
-              <th className="p-4 font-medium">Join date</th>
-              <th className="p-4 font-medium">Status</th>
-              <th className="p-4 font-medium text-right">Actions</th>
-            </tr>
-          </thead>
-          <tbody>
-            {filtered.map((emp) => (
-              <tr key={emp.id} className="border-b border-ink-50 dark:border-ink-800/60 last:border-0">
-                <td className="p-4">
-                  <div className="flex items-center gap-3">
-                    <span
-                      className="flex h-9 w-9 items-center justify-center rounded-full text-white text-xs font-semibold"
-                      style={{ backgroundColor: emp.avatarColor }}
-                    >
-                      {emp.name.split(" ").map((n) => n[0]).join("")}
-                    </span>
-                    <div>
-                      <p className="font-medium text-ink-800 dark:text-ink-100">{emp.name}</p>
-                      <p className="text-xs text-ink-400">{emp.role}</p>
-                    </div>
-                  </div>
-                </td>
-                <td className="p-4 text-ink-600 dark:text-ink-300">{emp.department}</td>
-                <td className="p-4 text-ink-600 dark:text-ink-300">{emp.email}</td>
-                <td className="p-4 text-ink-600 dark:text-ink-300">{emp.joinDate}</td>
-                <td className="p-4"><Badge status={emp.status} /></td>
-                <td className="p-4">
-                  <div className="flex items-center justify-end gap-2">
-                    <button className="btn-ghost !px-2 !py-1 text-xs" onClick={() => openEdit(emp)}>Edit</button>
-                    {canDelete && (
-                      <button
-                        className="btn-ghost !px-2 !py-1 text-xs text-red-600"
-                        onClick={() => setConfirmDeleteId(emp.id)}
-                      >
-                        Delete
-                      </button>
-                    )}
-                  </div>
-                </td>
-              </tr>
-            ))}
-            {filtered.length === 0 && (
-              <tr>
-                <td colSpan={6} className="p-8 text-center text-ink-400 text-sm">
-                  No employees match your filters.
-                </td>
-              </tr>
-            )}
-          </tbody>
-        </table>
-      </div>
+      <div className="card p-4">
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+          <div>
+            <label className="label">Search employees</label>
+            <input
+              className="input w-full"
+              placeholder="Name or employee ID..."
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+            />
+          </div>
 
-      <Modal
-        open={modalOpen}
-        onClose={() => setModalOpen(false)}
-        title={editingId ? "Edit employee" : "Add employee"}
-        footer={
-          <>
-            <button className="btn-outline" onClick={() => setModalOpen(false)}>Cancel</button>
-            <button className="btn-primary" type="submit" form="employee-form">
-              {editingId ? "Save changes" : "Add employee"}
-            </button>
-          </>
-        }
-      >
-        <form id="employee-form" onSubmit={handleSubmit} className="space-y-4">
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="label">Full name</label>
-              <input className="input" required value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
-            </div>
-            <div>
-              <label className="label">Job title</label>
-              <input className="input" required value={form.role} onChange={(e) => setForm({ ...form, role: e.target.value })} />
-            </div>
-          </div>
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="label">Department</label>
-              <select className="input" value={form.department} onChange={(e) => setForm({ ...form, department: e.target.value })}>
-                {DEPARTMENTS.map((d) => <option key={d} value={d}>{d}</option>)}
-              </select>
-            </div>
-            <div>
-              <label className="label">Status</label>
-              <select className="input" value={form.status} onChange={(e) => setForm({ ...form, status: e.target.value })}>
-                <option>Active</option>
-                <option>On Leave</option>
-                <option>Inactive</option>
-              </select>
-            </div>
-          </div>
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="label">Email</label>
-              <input type="email" className="input" required value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />
-            </div>
-            <div>
-              <label className="label">Phone</label>
-              <input className="input" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} />
-            </div>
-          </div>
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="label">Join date</label>
-              <input type="date" className="input" value={form.joinDate} onChange={(e) => setForm({ ...form, joinDate: e.target.value })} />
-            </div>
-            <div>
-              <label className="label">Base salary (EGP)</label>
-              <input type="number" className="input" value={form.salary} onChange={(e) => setForm({ ...form, salary: Number(e.target.value) })} />
-            </div>
-          </div>
-        </form>
-      </Modal>
-
-      <Modal
-        open={!!confirmDeleteId}
-        onClose={() => setConfirmDeleteId(null)}
-        title="Remove employee?"
-        footer={
-          <>
-            <button className="btn-outline" onClick={() => setConfirmDeleteId(null)}>Cancel</button>
-            <button
-              className="btn-danger"
-              onClick={() => {
-                deleteEmployee(confirmDeleteId);
-                setConfirmDeleteId(null);
-              }}
+          <div>
+            <label className="label">Joining status</label>
+            <select
+              className="input w-full"
+              value={status}
+              onChange={(e) => setStatus(e.target.value)}
             >
-              Remove
+              {STATUS_OPTIONS.map((option) => (
+                <option key={option.value} value={option.value}>
+                  {option.label}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <label className="label">Employment status</label>
+            <select
+              className="input w-full"
+              value={activeFilter}
+              onChange={(e) => setActiveFilter(e.target.value)}
+            >
+              <option value="true">Active employees</option>
+              <option value="false">Inactive employees</option>
+              <option value="">All employees</option>
+            </select>
+          </div>
+        </div>
+      </div>
+
+      {error && (
+        <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-900 dark:bg-red-950/30 dark:text-red-300">
+          {error}
+        </div>
+      )}
+
+      <div className="card overflow-hidden">
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[900px] text-sm">
+            <thead>
+              <tr className="border-b border-ink-100 bg-ink-50/70 text-left text-xs text-ink-500 dark:border-ink-800 dark:bg-ink-900/60 dark:text-ink-400">
+                <th className="p-4 font-medium">Employee</th>
+                <th className="p-4 font-medium">Designation</th>
+                <th className="p-4 font-medium">Company</th>
+                <th className="p-4 font-medium">Site</th>
+                <th className="p-4 font-medium">Joining date</th>
+                <th className="p-4 font-medium">Joining status</th>
+                <th className="p-4 font-medium">Account</th>
+                <th className="p-4 text-right font-medium">Actions</th>
+              </tr>
+            </thead>
+
+            <tbody>
+              {loading ? (
+                <tr>
+                  <td colSpan={8} className="p-10 text-center text-ink-500">
+                    Loading employees...
+                  </td>
+                </tr>
+              ) : employees.length === 0 ? (
+                <tr>
+                  <td colSpan={8} className="p-10 text-center text-ink-500">
+                    No employees found.
+                  </td>
+                </tr>
+              ) : (
+                employees.map((employee) => {
+                  const name = getName(employee);
+
+                  return (
+                    <tr
+                      key={employee._id}
+                      className="border-b border-ink-50 last:border-0 dark:border-ink-800/60"
+                    >
+                      <td className="p-4">
+                        <div className="flex items-center gap-5">
+                          <div className="min-w-[110px] font-semibold text-ink-800 dark:text-ink-100">
+                            {employee.employeeId || "ID not generated"}
+                          </div>
+                          <div className="font-medium text-ink-600 dark:text-ink-300">
+                            {name}
+                          </div>
+                        </div>
+                      </td>
+
+                      <td className="p-4 text-ink-600 dark:text-ink-300">
+                        {employee.employmentDetails?.designation || "—"}
+                      </td>
+
+                      <td className="p-4 text-ink-600 dark:text-ink-300">
+                        {employee.employmentDetails?.company || "—"}
+                      </td>
+
+                      <td className="p-4 text-ink-600 dark:text-ink-300">
+                        {employee.employmentDetails?.clientSite || "—"}
+                      </td>
+
+                      <td className="p-4 text-ink-600 dark:text-ink-300">
+                        {formatDate(
+                          employee.personalDetails?.dateOfJoining ||
+                            employee.employmentDetails?.joinedAt
+                        )}
+                      </td>
+
+                      <td className="p-4">
+                        <Badge status={getStatusLabel(employee.status)} />
+                      </td>
+
+                      <td className="p-4">
+                        <span
+                          className={`rounded-full px-2.5 py-1 text-xs font-medium ${
+                            employee.isActive
+                              ? "bg-green-50 text-green-700 dark:bg-green-900/30 dark:text-green-300"
+                              : "bg-red-50 text-red-700 dark:bg-red-900/30 dark:text-red-300"
+                          }`}
+                        >
+                          {employee.isActive ? "Active" : "Inactive"}
+                        </span>
+                      </td>
+
+                      <td className="p-4">
+                        <div className="flex justify-end gap-2">
+                          <button
+                            type="button"
+                            className="btn-ghost !px-3 !py-1.5 text-xs"
+                            onClick={() => handleViewEmployee(employee._id)}
+                          >
+                            View
+                          </button>
+
+                          {canManage && (
+                            <button
+                              type="button"
+                              disabled={actionLoading === employee._id}
+                              onClick={() => handleToggleActive(employee)}
+                              className={`btn-ghost !px-3 !py-1.5 text-xs ${
+                                employee.isActive
+                                  ? "text-red-600"
+                                  : "text-green-600"
+                              } disabled:opacity-50`}
+                            >
+                              {actionLoading === employee._id
+                                ? "Please wait..."
+                                : employee.isActive
+                                  ? "Deactivate"
+                                  : "Activate"}
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
+            </tbody>
+          </table>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-ink-100 px-4 py-3 dark:border-ink-800">
+          <p className="text-xs text-ink-500 dark:text-ink-400">
+            Showing {employees.length} of {pagination.totalEmployees} employees
+          </p>
+
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              className="btn-outline !px-3 !py-1.5 text-xs"
+              disabled={page <= 1 || loading}
+              onClick={() => changePage(page - 1)}
+            >
+              Previous
             </button>
-          </>
-        }
-      >
-        <p className="text-sm text-ink-600 dark:text-ink-300">
-          This removes the employee record from this demo dataset. This can't be undone.
-        </p>
-      </Modal>
+
+            <span className="text-xs text-ink-500 dark:text-ink-400">
+              Page {page} of {pagination.totalPages}
+            </span>
+
+            <button
+              type="button"
+              className="btn-outline !px-3 !py-1.5 text-xs"
+              disabled={page >= pagination.totalPages || loading}
+              onClick={() => changePage(page + 1)}
+            >
+              Next
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {(detailsLoading || detailsError || selectedEmployee) && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+          onClick={() => {
+            if (!detailsLoading) {
+              setSelectedEmployee(null);
+              setDetailsError("");
+            }
+          }}
+        >
+          <div
+            className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl bg-white p-6 shadow-xl dark:bg-ink-900"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="mb-5 flex items-center justify-between">
+              <div>
+                <h2 className="text-lg font-semibold text-ink-900 dark:text-white">
+                  Employee Details
+                </h2>
+                <p className="mt-1 text-xs text-ink-500 dark:text-ink-400">
+                  Employee record information
+                </p>
+              </div>
+
+              <button
+                type="button"
+                className="btn-ghost"
+                disabled={detailsLoading}
+                onClick={() => {
+                  setSelectedEmployee(null);
+                  setDetailsError("");
+                }}
+              >
+                Close
+              </button>
+            </div>
+
+            {detailsLoading ? (
+              <p className="py-10 text-center text-sm text-ink-500">
+                Loading employee details...
+              </p>
+            ) : detailsError ? (
+              <p className="rounded-lg bg-red-50 p-4 text-sm text-red-700 dark:bg-red-950/30 dark:text-red-300">
+                {detailsError}
+              </p>
+            ) : selectedEmployee ? (
+              <>
+                <div className="mb-5 rounded-xl bg-primary-50 p-4 dark:bg-primary-900/20">
+                  <p className="text-xs text-primary-600 dark:text-primary-300">
+                    Employee ID
+                  </p>
+                  <h3 className="mt-1 text-xl font-bold text-ink-900 dark:text-white">
+                    {selectedEmployee.employeeId || "ID not generated"}
+                  </h3>
+                  <p className="mt-1 text-sm text-ink-600 dark:text-ink-300">
+                    {getName(selectedEmployee)}
+                  </p>
+                </div>
+
+                <h3 className="mb-3 font-semibold text-ink-900 dark:text-white">
+                  Employment Information
+                </h3>
+
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <DetailItem
+                    label="Designation"
+                    value={selectedEmployee.employmentDetails?.designation}
+                  />
+                  <DetailItem
+                    label="Company"
+                    value={selectedEmployee.employmentDetails?.company}
+                  />
+                  <DetailItem
+                    label="Client Site"
+                    value={selectedEmployee.employmentDetails?.clientSite}
+                  />
+                  <DetailItem
+                    label="Site Location"
+                    value={selectedEmployee.employmentDetails?.siteLocation}
+                  />
+                  <DetailItem
+                    label="Joining Date"
+                    value={formatDate(
+                      selectedEmployee.personalDetails?.dateOfJoining ||
+                        selectedEmployee.employmentDetails?.joinedAt
+                    )}
+                  />
+                  <DetailItem
+                    label="Joining Status"
+                    value={getStatusLabel(selectedEmployee.status)}
+                  />
+                  <DetailItem
+                    label="Account Status"
+                    value={selectedEmployee.isActive ? "Active" : "Inactive"}
+                  />
+                </div>
+
+                <div className="mt-5 flex justify-end">
+                  <button
+                    type="button"
+                    className="btn-outline"
+                    onClick={() => setSelectedEmployee(null)}
+                  >
+                    Close Details
+                  </button>
+                </div>
+              </>
+            ) : null}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

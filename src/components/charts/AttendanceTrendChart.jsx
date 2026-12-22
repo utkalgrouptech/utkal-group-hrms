@@ -1,3 +1,4 @@
+
 import {
   ResponsiveContainer,
   LineChart,
@@ -8,30 +9,82 @@ import {
   CartesianGrid,
 } from "recharts";
 
-export default function AttendanceTrendChart({ data }) {
+export default function AttendanceTrendChart({ data = [] }) {
+  const hasData = data.length > 0;
+
   return (
-    <ResponsiveContainer width="100%" height={260}>
-      <LineChart data={data} margin={{ top: 10, right: 10, left: -10, bottom: 0 }}>
-        <CartesianGrid strokeDasharray="3 3" stroke="currentColor" className="text-ink-100 dark:text-ink-800" />
-        <XAxis dataKey="date" tick={{ fontSize: 11 }} stroke="currentColor" className="text-ink-400" />
-        <YAxis tick={{ fontSize: 11 }} stroke="currentColor" className="text-ink-400" unit="%" />
-        <Tooltip
-          contentStyle={{
-            background: "var(--tooltip-bg, #fff)",
-            border: "1px solid #E5E7EB",
-            borderRadius: 8,
-            fontSize: 12,
-          }}
-        />
-        <Line
-          type="monotone"
-          dataKey="rate"
-          stroke="#7C3AED"
-          strokeWidth={2.5}
-          dot={false}
-          activeDot={{ r: 5 }}
-        />
-      </LineChart>
-    </ResponsiveContainer>
+    <div className="w-full">
+      {!hasData ? (
+        <div className="flex h-[260px] items-center justify-center rounded-lg bg-slate-50 text-sm text-slate-400 dark:bg-ink-800/50">
+          No attendance history available
+        </div>
+      ) : (
+        <ResponsiveContainer width="100%" height={260}>
+          <LineChart
+            data={data}
+            margin={{ top: 15, right: 15, left: -15, bottom: 5 }}
+          >
+            <CartesianGrid
+              strokeDasharray="4 5"
+              vertical={false}
+              stroke="#E5E7EB"
+            />
+
+            <XAxis
+              dataKey="date"
+              axisLine={false}
+              tickLine={false}
+              tick={{ fontSize: 11, fill: "#94A3B8" }}
+              dy={10}
+            />
+
+            <YAxis
+              domain={[0, 100]}
+              axisLine={false}
+              tickLine={false}
+              tick={{ fontSize: 11, fill: "#94A3B8" }}
+              tickFormatter={(value) => `${value}%`}
+              ticks={[0, 25, 50, 75, 100]}
+            />
+
+            <Tooltip
+              formatter={(value) => [
+                `${value}%`,
+                "Attendance rate",
+              ]}
+              labelFormatter={(label) => `Date: ${label}`}
+              contentStyle={{
+                backgroundColor: "#FFFFFF",
+                border: "1px solid #E2E8F0",
+                borderRadius: "10px",
+                padding: "10px 14px",
+                fontSize: "12px",
+                boxShadow: "0 4px 15px rgba(0,0,0,0.06)",
+              }}
+            />
+
+            <Line
+              type="monotone"
+              dataKey="rate"
+              stroke="#2563EB"
+              strokeWidth={3}
+              dot={{
+                r: 3,
+                fill: "#2563EB",
+                strokeWidth: 2,
+                stroke: "#FFFFFF",
+              }}
+              activeDot={{
+                r: 6,
+                fill: "#2563EB",
+                stroke: "#FFFFFF",
+                strokeWidth: 3,
+              }}
+              connectNulls={false}
+            />
+          </LineChart>
+        </ResponsiveContainer>
+      )}
+    </div>
   );
 }

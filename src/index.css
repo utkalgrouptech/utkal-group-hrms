@@ -50,3 +50,78 @@ html {
 .badge {
   @apply inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium;
 }
+
+
+@media print {
+  @page {
+    size: A4 portrait;
+    margin: 12mm;
+  }
+
+  body {
+    background: white !important;
+  }
+
+  body * {
+    visibility: hidden;
+  }
+
+  #joining-kit-print,
+  #joining-kit-print * {
+    visibility: visible;
+  }
+
+  #joining-kit-print {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 100%;
+    background: white;
+    color: black;
+  }
+
+  #joining-kit-print button {
+    display: none !important;
+  }
+
+  #joining-kit-print input {
+    color: black !important;
+    background: transparent !important;
+    border: none !important;
+    border-bottom: 1px solid #777 !important;
+    box-shadow: none !important;
+  }
+
+  #joining-kit-print img {
+    max-height: 60px;
+    object-fit: contain;
+  }
+
+  #joining-kit-print table {
+    width: 100%;
+    border-collapse: collapse;
+  }
+
+  #joining-kit-print th,
+  #joining-kit-print td {
+    border: 1px solid #555 !important;
+    padding: 5px !important;
+    color: black !important;
+  }
+
+  #joining-kit-print tr {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  #joining-kit-print h3,
+  #joining-kit-print h4 {
+    break-after: avoid;
+    page-break-after: avoid;
+  }
+
+  #joining-kit-print .rounded-xl,
+  #joining-kit-print .rounded-lg {
+    border-radius: 0 !important;
+  }
+}

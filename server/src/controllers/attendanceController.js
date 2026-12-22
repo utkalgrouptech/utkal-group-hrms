@@ -1,0 +1,786 @@
+
+import mongoose from "mongoose";
+import Attendance from "../models/Attendance.js";
+import Employee from "../models/Employee.js";
+
+const ATTENDANCE_STATUSES = [
+  "PRESENT",
+  "ABSENT",
+  "HALF_DAY",
+  "LEAVE",
+  "WEEKLY_OFF",
+];
+
+const isValidDate = (date) => {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date || "")) return false;
+
+  const parsed = new Date(`${date}T00:00:00.000Z`);
+
+  return (
+    !Number.isNaN(parsed.getTime()) &&
+    parsed.toISOString().slice(0, 10) === date
+  );
+};
+
+const isValidTime = (time) => {
+  return (
+    typeof time === "string" &&
+    (time === "" || /^([01]\d|2[0-3]):([0-5]\d)$/.test(time))
+  );
+};
+const canAccessSite = (admin, company, clientSite) => {
+  if (["SUPER_ADMIN", "ADMIN"].includes(admin.role)) {
+    return true;
+  }
+
+  return (
+    admin.role === "HR" &&
+    admin.assignedCompany === company &&
+    admin.assignedSite?.trim() === clientSite?.trim()
+  );
+};
+
+const applyAttendanceScope = (admin, query) => {
+  if (admin.role === "HR") {
+    query.company = admin.assignedCompany;
+    query.clientSite = admin.assignedSite;
+  }
+
+  return query;
+};
+
+// MARK ATTENDANCE
+export const markAttendance = async (req, res) => {
+  try {
+    const {
+      employee,
+      attendanceDate,
+      status,
+      checkIn = "",
+      checkOut = "",
+      remarks = "",
+    } = req.body;
+
+    if (!employee || !mongoose.isValidObjectId(employee)) {
+      return res.status(400).json({
+        success: false,
+        message: "A valid employee ID is required",
+      });
+    }
+
+    if (!isValidDate(attendanceDate)) {
+      return res.status(400).json({
+        success: false,
+        message: "Attendance date must be a valid YYYY-MM-DD date",
+      });
+    }
+
+    if (!ATTENDANCE_STATUSES.includes(status)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid attendance status",
+      });
+    }
+
+if (!isValidTime(checkIn) || !isValidTime(checkOut)) {
+  return res.status(400).json({
+    success: false,
+    message: "Check-in and check-out times must be in HH:mm format (24-hour)",
+  });
+}
+
+    const employeeRecord = await Employee.findById(employee);
+
+    if (!employeeRecord) {
+      return res.status(404).json({
+        success: false,
+        message: "Employee not found",
+      });
+    }
+
+    if (!employeeRecord.isActive || employeeRecord.status !== "APPROVED") {
+      return res.status(400).json({
+        success: false,
+        message: "Attendance can only be marked for active, approved employees",
+      });
+    }
+
+    const company = employeeRecord.employmentDetails?.company;
+    const clientSite = employeeRecord.employmentDetails?.clientSite;
+
+    if (!company || !clientSite) {
+      return res.status(400).json({
+        success: false,
+        message: "Employee company or site assignment is missing",
+      });
+    }
+
+    if (!canAccessSite(req.admin, company, clientSite)) {
+      return res.status(403).json({
+        success: false,
+        message: "You cannot mark attendance for this employee's site",
+      });
+    }
+
+    const attendance = await Attendance.create({
+      employee: employeeRecord._id,
+      employeeId: employeeRecord.employeeId,
+      employeeName: employeeRecord.personalDetails?.name || "Unknown",
+      company,
+      clientSite,
+      attendanceDate,
+      status,
+      checkIn,
+      checkOut,
+      remarks,
+      markedBy: req.admin._id,
+    });
+
+    return res.status(201).json({
+      success: true,
+      message: "Attendance marked successfully",
+      attendance,
+    });
+  } catch (error) {
+    if (error.code === 11000) {
+      return res.status(409).json({
+        success: false,
+        message: "Attendance has already been marked for this employee on this date",
+      });
+    }
+
+    console.error("Mark Attendance Error:", error.message);
+
+    return res.status(500).json({
+      success: false,
+      message: "Failed to mark attendance",
+    });
+  }
+};
+
+export const markBulkAttendance = async (req, res) => {
+  try {
+    const { attendanceDate, records } = req.body;
+
+    // Validate attendance date
+    if (!isValidDate(attendanceDate)) {
+      return res.status(400).json({
+        success: false,
+        message: "Attendance date must be a valid YYYY-MM-DD date",
+      });
+    }
+
+    // Validate records array
+    if (!Array.isArray(records) || records.length === 0) {
+      return res.status(400).json({
+        success: false,
+        message: "At least one attendance record is required",
+      });
+    }
+
+    if (records.length > 500) {
+      return res.status(400).json({
+        success: false,
+        message: "Maximum 500 employees can be processed in one request",
+      });
+    }
+
+    const failed = [];
+    const validRecords = [];
+    const seenEmployees = new Set();
+
+    // Validate each submitted record
+    for (let i = 0; i < records.length; i++) {
+      const record = records[i];
+
+      if (!record || typeof record !== "object" || Array.isArray(record)) {
+        failed.push({
+          index: i,
+          reason: "Invalid attendance record",
+        });
+        continue;
+      }
+
+      const { employee, status, checkIn = "", checkOut = "", remarks = "" } = record;
+
+      if (!employee || !mongoose.isValidObjectId(employee)) {
+        failed.push({
+          index: i,
+          employee: employee || null,
+          reason: "Valid employee ID is required",
+        });
+        continue;
+      }
+
+      const employeeKey = employee.toString();
+
+      if (seenEmployees.has(employeeKey)) {
+        failed.push({
+          index: i,
+          employee,
+          reason: "Employee is duplicated in this request",
+        });
+        continue;
+      }
+
+      seenEmployees.add(employeeKey);
+
+      if (!ATTENDANCE_STATUSES.includes(status)) {
+        failed.push({
+          index: i,
+          employee,
+          reason: "Invalid attendance status",
+        });
+        continue;
+      }
+
+      if (!isValidTime(checkIn) || !isValidTime(checkOut)) {
+        failed.push({
+          index: i,
+          employee,
+          reason: "Invalid check-in or check-out time",
+        });
+        continue;
+      }
+
+      if (typeof remarks !== "string") {
+        failed.push({
+          index: i,
+          employee,
+          reason: "Remarks must be text",
+        });
+        continue;
+      }
+
+      validRecords.push({
+        index: i,
+        employee,
+        status,
+        checkIn,
+        checkOut,
+        remarks,
+      });
+    }
+
+    // Fetch employees together instead of querying one by one
+    const employeeIds = [
+      ...new Set(validRecords.map((record) => record.employee.toString())),
+    ];
+
+    const employees = await Employee.find({
+      _id: { $in: employeeIds },
+    });
+
+    const employeeMap = new Map(
+      employees.map((employee) => [employee._id.toString(), employee])
+    );
+
+    // Find attendance already marked for this date
+    const existingAttendance = await Attendance.find({
+      employee: { $in: employeeIds },
+      attendanceDate,
+    }).select("employee");
+
+    const existingEmployeeIds = new Set(
+      existingAttendance.map((item) => item.employee.toString())
+    );
+
+    const recordsToInsert = [];
+
+    // Check employee status, site permissions and duplicates
+    for (const record of validRecords) {
+      const employeeRecord = employeeMap.get(record.employee.toString());
+
+      if (!employeeRecord) {
+        failed.push({
+          index: record.index,
+          employee: record.employee,
+          reason: "Employee not found",
+        });
+        continue;
+      }
+
+      if (!employeeRecord.isActive || employeeRecord.status !== "APPROVED") {
+        failed.push({
+          index: record.index,
+          employee: record.employee,
+          reason: "Employee is not active and approved",
+        });
+        continue;
+      }
+
+      const company = employeeRecord.employmentDetails?.company;
+      const clientSite = employeeRecord.employmentDetails?.clientSite;
+
+      if (!company || !clientSite) {
+        failed.push({
+          index: record.index,
+          employee: record.employee,
+          reason: "Employee company or site assignment is missing",
+        });
+        continue;
+      }
+
+      if (!canAccessSite(req.admin, company, clientSite)) {
+        failed.push({
+          index: record.index,
+          employee: record.employee,
+          reason: "You cannot mark attendance for this employee's site",
+        });
+        continue;
+      }
+
+      if (existingEmployeeIds.has(record.employee.toString())) {
+        failed.push({
+          index: record.index,
+          employee: record.employee,
+          reason: "Attendance already exists for this employee on this date",
+        });
+        continue;
+      }
+
+      recordsToInsert.push({
+        employee: employeeRecord._id,
+        employeeId: employeeRecord.employeeId,
+        employeeName: employeeRecord.personalDetails?.name || "Unknown",
+        company,
+        clientSite,
+        attendanceDate,
+        status: record.status,
+        checkIn: record.checkIn,
+        checkOut: record.checkOut,
+        remarks: record.remarks,
+        markedBy: req.admin._id,
+      });
+    }
+
+    // Insert all valid records together
+    let createdRecords = [];
+
+    if (recordsToInsert.length > 0) {
+      createdRecords = await Attendance.insertMany(recordsToInsert, {
+        ordered: false,
+      });
+    }
+
+    return res.status(200).json({
+      success: true,
+      message: "Bulk attendance processing completed",
+      attendanceDate,
+      totalSubmitted: records.length,
+      createdCount: createdRecords.length,
+      failedCount: failed.length,
+      createdRecords,
+      failedRecords: failed,
+    });
+  } catch (error) {
+    console.error("Bulk Attendance Error:", error.message);
+
+    return res.status(500).json({
+      success: false,
+      message: "Failed to process bulk attendance",
+    });
+  }
+};
+
+
+// GET ATTENDANCE RECORDS
+export const getAttendance = async (req, res) => {
+  try {
+    const { attendanceDate, company, clientSite, employeeId, status } = req.query;
+
+    const query = {};
+
+    if (attendanceDate) {
+      if (!isValidDate(attendanceDate)) {
+        return res.status(400).json({
+          success: false,
+          message: "Invalid attendance date",
+        });
+      }
+
+      query.attendanceDate = attendanceDate;
+    }
+
+    if (employeeId) query.employeeId = employeeId;
+
+    if (status) {
+      if (!ATTENDANCE_STATUSES.includes(status)) {
+        return res.status(400).json({
+          success: false,
+          message: "Invalid attendance status",
+        });
+      }
+
+      query.status = status;
+    }
+
+    if (req.admin.role === "HR") {
+      if (
+        (company && company !== req.admin.assignedCompany) ||
+        (clientSite && clientSite !== req.admin.assignedSite)
+      ) {
+        return res.status(403).json({
+          success: false,
+          message: "You can access only your assigned site",
+        });
+      }
+    } else {
+      if (company) query.company = company;
+      if (clientSite) query.clientSite = clientSite;
+    }
+
+    applyAttendanceScope(req.admin, query);
+
+    const records = await Attendance.find(query)
+      .populate("employee", "employeeId personalDetails.name")
+      .populate("markedBy", "name email role")
+      .populate("lastUpdatedBy", "name email role")
+      .sort({ attendanceDate: -1, employeeName: 1 });
+
+    return res.status(200).json({
+      success: true,
+      totalRecords: records.length,
+      attendance: records,
+    });
+  } catch (error) {
+    console.error("Get Attendance Error:", error.message);
+
+    return res.status(500).json({
+      success: false,
+      message: "Failed to fetch attendance records",
+    });
+  }
+};
+
+// EDIT ATTENDANCE
+
+export const updateAttendance = async (req, res) => {
+  try {
+    const { id } = req.params;
+
+    if (!mongoose.isValidObjectId(id)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid attendance ID",
+      });
+    }
+
+    const allowedFields = ["status", "checkIn", "checkOut", "remarks", "reason"];
+    const suppliedFields = Object.keys(req.body || {});
+
+    if (
+      suppliedFields.length === 0 ||
+      suppliedFields.some((field) => !allowedFields.includes(field))
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: "Only status, checkIn, checkOut, remarks and reason are allowed",
+      });
+    }
+
+    const attendance = await Attendance.findById(id);
+
+    if (!attendance) {
+      return res.status(404).json({
+        success: false,
+        message: "Attendance record not found",
+      });
+    }
+
+    if (!canAccessSite(req.admin, attendance.company, attendance.clientSite)) {
+      return res.status(403).json({
+        success: false,
+        message: "You cannot edit attendance for this site",
+      });
+    }
+
+    const { status, checkIn, checkOut, remarks, reason } = req.body;
+
+    if (status !== undefined && !ATTENDANCE_STATUSES.includes(status)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid attendance status",
+      });
+    }
+
+    if (
+      (checkIn !== undefined && !isValidTime(checkIn)) ||
+      (checkOut !== undefined && !isValidTime(checkOut))
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: "Check-in and check-out times must be in HH:mm format (24-hour)",
+      });
+    }
+
+    const hasActualChange =
+      (status !== undefined && status !== attendance.status) ||
+      (checkIn !== undefined && checkIn !== attendance.checkIn) ||
+      (checkOut !== undefined && checkOut !== attendance.checkOut) ||
+      (remarks !== undefined && remarks !== attendance.remarks);
+
+    if (!hasActualChange) {
+      return res.status(400).json({
+        success: false,
+        message: "No attendance changes detected",
+      });
+    }
+
+    const previousStatus = attendance.status;
+    const previousCheckIn = attendance.checkIn;
+    const previousCheckOut = attendance.checkOut;
+
+    const newStatus = status ?? attendance.status;
+    const newCheckIn = checkIn ?? attendance.checkIn;
+    const newCheckOut = checkOut ?? attendance.checkOut;
+
+    attendance.editHistory.push({
+      previousStatus,
+      newStatus,
+      previousCheckIn,
+      newCheckIn,
+      previousCheckOut,
+      newCheckOut,
+      editedBy: req.admin._id,
+      reason: reason || "",
+    });
+
+    if (status !== undefined) attendance.status = status;
+    if (checkIn !== undefined) attendance.checkIn = checkIn;
+    if (checkOut !== undefined) attendance.checkOut = checkOut;
+    if (remarks !== undefined) attendance.remarks = remarks;
+
+    attendance.lastUpdatedBy = req.admin._id;
+
+    await attendance.save();
+
+    return res.status(200).json({
+      success: true,
+      message: "Attendance updated successfully",
+      attendance,
+    });
+  } catch (error) {
+    console.error("Update Attendance Error:", error.message);
+
+    return res.status(500).json({
+      success: false,
+      message: "Failed to update attendance",
+    });
+  }
+};
+
+
+// DAILY ATTENDANCE REPORT
+export const getDailyAttendanceReport = async (req, res) => {
+  try {
+    const { date, company, clientSite } = req.query;
+
+    if (!isValidDate(date)) {
+      return res.status(400).json({
+        success: false,
+        message: "A valid date query is required in YYYY-MM-DD format",
+      });
+    }
+
+    const query = { attendanceDate: date };
+
+    if (req.admin.role === "HR") {
+      if (
+        (company && company !== req.admin.assignedCompany) ||
+        (clientSite && clientSite !== req.admin.assignedSite)
+      ) {
+        return res.status(403).json({
+          success: false,
+          message: "You can access only your assigned site's report",
+        });
+      }
+    } else {
+      if (company) query.company = company;
+      if (clientSite) query.clientSite = clientSite;
+    }
+
+    applyAttendanceScope(req.admin, query);
+
+    const records = await Attendance.find(query).sort({ employeeName: 1 });
+
+    const summary = {
+      total: records.length,
+      PRESENT: 0,
+      ABSENT: 0,
+      HALF_DAY: 0,
+      LEAVE: 0,
+      WEEKLY_OFF: 0,
+    };
+
+    records.forEach((record) => {
+      summary[record.status] += 1;
+    });
+
+    return res.status(200).json({
+      success: true,
+      date,
+      summary,
+      attendance: records,
+    });
+  } catch (error) {
+    console.error("Daily Attendance Report Error:", error.message);
+
+    return res.status(500).json({
+      success: false,
+      message: "Failed to generate daily attendance report",
+    });
+  }
+};
+
+// MONTHLY ATTENDANCE REPORT
+
+export const getMonthlyAttendanceReport = async (req, res) => {
+  try {
+    const { month, company, clientSite, employeeId } = req.query;
+
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month || "")) {
+      return res.status(400).json({
+        success: false,
+        message: "Month must be in YYYY-MM format",
+      });
+    }
+
+    // Build filters for active, approved employees
+    const employeeQuery = {
+      isActive: true,
+      status: "APPROVED",
+    };
+
+    // Build filters for attendance records
+    const attendanceQuery = {
+      attendanceDate: {
+        $regex: `^${month}-`,
+      },
+    };
+
+    if (employeeId) {
+      employeeQuery.employeeId = employeeId;
+      attendanceQuery.employeeId = employeeId;
+    }
+
+    if (req.admin.role === "HR") {
+      if (
+        (company && company !== req.admin.assignedCompany) ||
+        (clientSite && clientSite !== req.admin.assignedSite)
+      ) {
+        return res.status(403).json({
+          success: false,
+          message: "You can access only your assigned site's report",
+        });
+      }
+
+      employeeQuery["employmentDetails.company"] =
+        req.admin.assignedCompany;
+
+      employeeQuery["employmentDetails.clientSite"] =
+        req.admin.assignedSite;
+    } else {
+      if (company) {
+        employeeQuery["employmentDetails.company"] = company;
+        attendanceQuery.company = company;
+      }
+
+      if (clientSite) {
+        employeeQuery["employmentDetails.clientSite"] = clientSite;
+        attendanceQuery.clientSite = clientSite;
+      }
+    }
+
+    applyAttendanceScope(req.admin, attendanceQuery);
+
+    // Get all active and approved employees in the selected scope
+    const employees = await Employee.find(employeeQuery)
+      .select("employeeId personalDetails.name employmentDetails.company employmentDetails.clientSite")
+      .lean();
+
+    // Get attendance totals for the selected month
+    const attendanceReport = await Attendance.aggregate([
+      { $match: attendanceQuery },
+      {
+        $group: {
+          _id: {
+            employee: "$employee",
+            employeeId: "$employeeId",
+            employeeName: "$employeeName",
+            company: "$company",
+            clientSite: "$clientSite",
+          },
+          totalDays: { $sum: 1 },
+          PRESENT: {
+            $sum: { $cond: [{ $eq: ["$status", "PRESENT"] }, 1, 0] },
+          },
+          ABSENT: {
+            $sum: { $cond: [{ $eq: ["$status", "ABSENT"] }, 1, 0] },
+          },
+          HALF_DAY: {
+            $sum: { $cond: [{ $eq: ["$status", "HALF_DAY"] }, 1, 0] },
+          },
+          LEAVE: {
+            $sum: { $cond: [{ $eq: ["$status", "LEAVE"] }, 1, 0] },
+          },
+          WEEKLY_OFF: {
+            $sum: { $cond: [{ $eq: ["$status", "WEEKLY_OFF"] }, 1, 0] },
+          },
+        },
+      },
+    ]);
+
+    // Match attendance totals with the complete employee list
+    const attendanceMap = new Map(
+      attendanceReport.map((record) => [
+        record._id.employee.toString(),
+        record,
+      ])
+    );
+
+    const report = employees.map((employee) => {
+      const attendance = attendanceMap.get(employee._id.toString());
+
+      if (attendance) {
+        return attendance;
+      }
+
+      // Employee with no attendance records in this month
+      return {
+        _id: {
+          employee: employee._id,
+          employeeId: employee.employeeId,
+          employeeName: employee.personalDetails?.name || "Unknown",
+          company: employee.employmentDetails?.company,
+          clientSite: employee.employmentDetails?.clientSite,
+        },
+        totalDays: 0,
+        PRESENT: 0,
+        ABSENT: 0,
+        HALF_DAY: 0,
+        LEAVE: 0,
+        WEEKLY_OFF: 0,
+      };
+    });
+
+    report.sort((a, b) =>
+      (a._id.employeeName || "").localeCompare(b._id.employeeName || "")
+    );
+
+    return res.status(200).json({
+      success: true,
+      month,
+      totalEmployees: report.length,
+      report,
+    });
+  } catch (error) {
+    console.error("Monthly Attendance Report Error:", error.message);
+
+    return res.status(500).json({
+      success: false,
+      message: "Failed to generate monthly attendance report",
+    });
+  }
+};
+

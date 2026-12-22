@@ -1,60 +1,78 @@
+
 import { useState } from "react";
 import { Navigate } from "react-router-dom";
-import { useAuth, DEMO_ACCOUNTS } from "../context/AuthContext";
+import { useAuth } from "../context/AuthContext";
 
 export default function Login() {
-  const { user, login } = useAuth();
-  const [username, setUsername] = useState("");
+  const { user, login, loading } = useAuth();
+
+  const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
+  const [submitting, setSubmitting] = useState(false);
 
-  if (user) return <Navigate to="/" replace />;
+  if (loading) {
+    return (
+      <div className="min-h-screen flex items-center justify-center">
+        Loading Utkal Group HRMS...
+      </div>
+    );
+  }
 
-  function handleSubmit(e) {
+  if (user) {
+    return <Navigate to="/" replace />;
+  }
+
+  const handleSubmit = async (e) => {
     e.preventDefault();
-    const result = login(username, password);
+    setError("");
+    setSubmitting(true);
+
+    const result = await login(email, password);
+
     if (!result.ok) {
       setError(result.error);
     }
-  }
 
-  function fillDemo(account) {
-    setUsername(account.username);
-    setPassword(account.password);
-    setError("");
-  }
+    setSubmitting(false);
+  };
 
   return (
     <div className="min-h-screen flex items-center justify-center bg-ink-50 dark:bg-ink-950 px-4">
       <div className="w-full max-w-sm">
         <div className="text-center mb-8">
           <span className="inline-flex h-12 w-12 items-center justify-center rounded-lg bg-brand-600 text-white font-display text-xl font-semibold">
-            T
+            U
           </span>
+
           <h1 className="mt-4 font-display text-2xl font-semibold text-ink-900 dark:text-white">
-            TalentFlow HR
+            Utkal Group HRMS
           </h1>
+
           <p className="mt-1 text-sm text-ink-500 dark:text-ink-400">
-            Sign in to your dashboard
+            Sign in to your employee management system
           </p>
         </div>
 
         <form onSubmit={handleSubmit} className="card p-6 space-y-4">
           <div>
-            <label className="label">Username</label>
+            <label className="label">Email Address</label>
+
             <input
               className="input"
+              type="email"
               autoComplete="username"
-              value={username}
-              onChange={(e) => setUsername(e.target.value)}
-              placeholder="e.g. admin"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              placeholder="Enter your registered email"
               required
             />
           </div>
 
           <div>
             <label className="label">Password</label>
+
             <div className="relative">
               <input
                 className="input pr-16"
@@ -62,12 +80,13 @@ export default function Login() {
                 autoComplete="current-password"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                placeholder="••••••••"
+                placeholder="Enter your password"
                 required
               />
+
               <button
                 type="button"
-                onClick={() => setShowPassword((s) => !s)}
+                onClick={() => setShowPassword((value) => !value)}
                 className="absolute right-2 top-1/2 -translate-y-1/2 text-xs text-ink-400 hover:text-ink-600 dark:hover:text-ink-200"
               >
                 {showPassword ? "Hide" : "Show"}
@@ -81,32 +100,17 @@ export default function Login() {
             </p>
           )}
 
-          <button type="submit" className="btn-primary btn-block">
-            Sign in
+          <button
+            type="submit"
+            disabled={submitting}
+            className="btn-primary btn-block disabled:opacity-60"
+          >
+            {submitting ? "Signing in..." : "Sign in"}
           </button>
         </form>
 
-        <div className="mt-5 card p-4">
-          <p className="text-xs font-medium text-ink-500 dark:text-ink-400 mb-3">
-            Demo accounts — click one to autofill
-          </p>
-          <div className="grid grid-cols-3 gap-2">
-            {DEMO_ACCOUNTS.map((acc) => (
-              <button
-                key={acc.username}
-                type="button"
-                onClick={() => fillDemo(acc)}
-                className="rounded-md border border-ink-200 dark:border-ink-700 px-2 py-2 text-xs font-medium text-ink-600 dark:text-ink-300 hover:border-brand-400 hover:text-brand-700 dark:hover:text-brand-400 transition-colors capitalize"
-              >
-                {acc.username}
-              </button>
-            ))}
-          </div>
-        </div>
-
         <p className="mt-5 text-center text-xs text-ink-400">
-          Demo authentication only — connect a real auth provider before
-          production use.
+          Utkal Group HRMS · Secure Administrator Login
         </p>
       </div>
     </div>

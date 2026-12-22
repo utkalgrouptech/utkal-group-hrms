@@ -1,0 +1,85 @@
+import upload from "../config/multer.js";
+import express from "express";
+import {
+  createEmployee,
+  getAllEmployees,
+    getAttendanceRoster,
+    getEmployeeById,
+    updateEmployee,
+    deactivateEmployee,
+    activateEmployee,
+   submitEmployee,
+    verifyEmployee,
+    requestEmployeeCorrection,
+    resubmitEmployee,
+     approveEmployee,
+      rejectEmployee,
+      uploadEmployeeDocument,
+      getEmployeeDocuments,
+      downloadEmployeeDocument,
+      previewEmployeeDocument,
+      updateEmployeeDocumentStatus,
+      deleteEmployeeDocument,
+      getEmployeeDocumentSummary,
+       submitJoiningApplication,
+         generateEmployeeJoiningKit,
+} from "../controllers/employeeController.js";
+import authMiddleware from "../middleware/authMiddleware.js";
+import employeeAccessMiddleware from "../middleware/employeeAccessMiddleware.js";
+
+const router = express.Router();
+
+router.use(authMiddleware, employeeAccessMiddleware);
+
+// Create employee
+router.post("/", createEmployee);
+
+// Get all employees
+router.get("/", getAllEmployees);
+
+router.get("/attendance-roster", getAttendanceRoster);
+
+router.get("/:id", getEmployeeById);
+
+router.put("/:id", updateEmployee);
+
+router.patch("/:id/deactivate", deactivateEmployee);
+
+router.patch("/:id/activate", activateEmployee);
+
+router.patch("/:id/submit", submitEmployee);
+
+router.patch("/:id/verify", verifyEmployee);
+
+router.patch("/:id/request-correction", requestEmployeeCorrection);
+
+router.patch("/:id/resubmit", resubmitEmployee);
+
+router.patch("/:id/approve", approveEmployee);
+
+router.patch("/:id/reject", rejectEmployee);
+
+router.post("/:id/documents", upload.single("document"), uploadEmployeeDocument);
+
+router.get("/:id/documents", getEmployeeDocuments);
+
+router.get("/:id/documents/:documentId/download", downloadEmployeeDocument);
+
+router.get(
+  "/:id/documents/:documentId/preview",
+  previewEmployeeDocument
+);
+
+router.patch("/:id/documents/:documentId/status", updateEmployeeDocumentStatus);
+
+router.delete("/:id/documents/:documentId", deleteEmployeeDocument);
+
+router.get("/:id/documents/summary", getEmployeeDocumentSummary);
+
+// Direct employee joining submission
+router.post("/submit-joining", upload.array("documents", 20), submitJoiningApplication);
+// Submit an existing Draft or Correction Required application
+router.patch("/:id/submit-joining", upload.array("documents", 20), submitJoiningApplication);
+
+router.post("/:id/generate-joining-kit", generateEmployeeJoiningKit);
+export default router;

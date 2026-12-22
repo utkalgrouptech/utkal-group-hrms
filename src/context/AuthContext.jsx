@@ -1,38 +1,21 @@
-import { createContext, useContext, useState, useEffect } from "react";
-import { seedEmployees, DEMO_EMPLOYEE_ID } from "../data/mockData";
+
+import {
+  createContext,
+  useContext,
+  useState,
+  useEffect,
+} from "react";
+
+import api from "../api/axios";
 
 export const ROLES = {
-  ADMIN: "admin",
-  HR: "hr",
-  EMPLOYEE: "employee",
+  SUPER_ADMIN: "SUPER_ADMIN",
+  ADMIN: "ADMIN",
+  HR: "HR",
 };
 
-// Demo credentials only — replace this with a real auth API before
-// shipping. Never store real passwords in plain text like this.
-export const DEMO_ACCOUNTS = [
-  {
-    username: "admin",
-    password: "admin123",
-    profile: { id: "user-admin", name: "Nora Ahmed", role: ROLES.ADMIN, employeeId: null },
-  },
-  {
-    username: "hr",
-    password: "hr123",
-    profile: { id: "user-hr", name: "Ahmed Samir", role: ROLES.HR, employeeId: "emp-006" },
-  },
-  {
-    username: "employee",
-    password: "employee123",
-    profile: {
-      id: "user-employee",
-      name: seedEmployees.find((e) => e.id === DEMO_EMPLOYEE_ID)?.name ?? "Youssef Karim",
-      role: ROLES.EMPLOYEE,
-      employeeId: DEMO_EMPLOYEE_ID,
-    },
-  },
-];
-
-const STORAGE_KEY = "hr-dashboard:auth";
+const STORAGE_KEY = "utkalGroupHRMSUser";
+const TOKEN_KEY = "utkalGroupHRMSToken";
 
 const AuthContext = createContext(null);
 
@@ -46,41 +29,120 @@ export function AuthProvider({ children }) {
     }
   });
 
+  const [loading, setLoading] = useState(true);
+
+  // Verify the saved token with the backend when the app starts
   useEffect(() => {
-    if (user) {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(user));
-    } else {
+    const verifySession = async () => {
+      const token = localStorage.getItem(TOKEN_KEY);
+
+      if (!token) {
+        setUser(null);
+        setLoading(false);
+        return;
+      }
+
+      try {
+        const response = await api.get("/auth/profile");
+
+        if (response.data.success && response.data.admin) {
+          const admin = response.data.admin;
+
+          const profile = {
+            id: admin._id,
+            name: admin.name,
+            email: admin.email,
+            role: admin.role,
+            assignedCompany: admin.assignedCompany || null,
+            assignedSite: admin.assignedSite || "",
+          };
+
+          setUser(profile);
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(profile));
+        } else {
+          throw new Error("Invalid session");
+        }
+      } catch (error) {
+        localStorage.removeItem(TOKEN_KEY);
+        localStorage.removeItem(STORAGE_KEY);
+        setUser(null);
+      } finally {
+        setLoading(false);
+      }
+    };
+
+    verifySession();
+  }, []);
+
+  // Real backend login
+  const login = async (email, password) => {
+    try {
+      const response = await api.post("/auth/login", {
+        email: email.trim(),
+        password,
+      });
+
+      if (!response.data.success || !response.data.token) {
+        return {
+          ok: false,
+          error: response.data.message || "Login failed",
+        };
+      }
+
+      localStorage.setItem(TOKEN_KEY, response.data.token);
+
+      // Fetch the latest admin profile and site assignment
+      const profileResponse = await api.get("/auth/profile");
+
+      const admin = profileResponse.data.admin;
+
+      const profile = {
+        id: admin._id,
+        name: admin.name,
+        email: admin.email,
+        role: admin.role,
+        assignedCompany: admin.assignedCompany || null,
+        assignedSite: admin.assignedSite || "",
+      };
+
+      setUser(profile);
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(profile));
+
+      return { ok: true };
+    } catch (error) {
+      localStorage.removeItem(TOKEN_KEY);
       localStorage.removeItem(STORAGE_KEY);
-    }
-  }, [user]);
 
-  // Returns { ok: true } on success or { ok: false, error } on failure.
-  // Wire this up to a real API call (fetch/axios) when you connect a backend —
-  // the rest of the app only cares about the shape of `user`, not where it came from.
-  function login(username, password) {
-    const account = DEMO_ACCOUNTS.find(
-      (a) => a.username.toLowerCase() === username.trim().toLowerCase()
-    );
-    if (!account || account.password !== password) {
-      return { ok: false, error: "Incorrect username or password." };
+      return {
+        ok: false,
+        error:
+          error.response?.data?.message ||
+          "Unable to connect to Utkal Group HRMS server",
+      };
     }
-    setUser(account.profile);
-    return { ok: true };
-  }
+  };
 
-  function logout() {
+  const logout = () => {
+    localStorage.removeItem(TOKEN_KEY);
+    localStorage.removeItem(STORAGE_KEY);
     setUser(null);
-  }
+  };
 
   return (
-    <AuthContext.Provider value={{ user, login, logout }}>
+    <AuthContext.Provider
+      value={{ user, login, logout, loading }}
+    >
       {children}
     </AuthContext.Provider>
   );
 }
 
 export function useAuth() {
-  const ctx = useContext(AuthContext);
-  if (!ctx) throw new Error("useAuth must be used within AuthProvider");
-  return ctx;
+  const context = useContext(AuthContext);
+
+  if (!context) {
+    throw new Error("useAuth must be used within AuthProvider");
+  }
+
+  return context;
 }

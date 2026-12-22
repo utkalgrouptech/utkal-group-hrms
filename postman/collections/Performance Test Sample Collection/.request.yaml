@@ -1,0 +1,9 @@
+$kind: http-request
+name: ""
+url: http://localhost:5000/api/employees/6b0d0fe797a80f39d07d9ba0/resubmit
+method: PATCH
+auth:
+  type: bearer
+  credentials:
+    token: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpZCI6IjZiMGQwNDY2YzhhM2IwNGY4YjFmNDU3OSIsInJvbGUiOiJTVVBFUl9BRE1JTiIsImlhdCI6MTc5NjAxNTM1OCwiZXhwIjoxNzk2MTAxNzU4fQ.Ii0ED88TnB8eOW8_VQc7H_D0FTdq_jvgXz_iN63t00U
+order: 1000
