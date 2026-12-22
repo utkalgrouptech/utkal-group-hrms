@@ -2,6 +2,15 @@
 @tailwind components;
 @tailwind utilities;
 
+@layer base {
+  /* Default border colour for dark mode; border utilities still win */
+  .dark *,
+  .dark *::before,
+  .dark *::after {
+    @apply border-ink-700;
+  }
+}
+
 html {
   font-family: "Inter", sans-serif;
 }
@@ -19,38 +28,80 @@ html {
   border-radius: 8px;
 }
 
-.card {
-  @apply bg-white dark:bg-ink-900 border border-ink-100 dark:border-ink-800 rounded-lg shadow-card;
+@layer components {
+  .card {
+    @apply rounded-xl border border-ink-100 bg-white shadow-card dark:border-ink-800 dark:bg-ink-900;
+  }
+  .card-title {
+    @apply font-display text-base font-semibold text-brand-700 dark:text-white;
+  }
+
+  .btn {
+    @apply inline-flex items-center justify-center gap-2 rounded-lg px-4 py-2 text-sm font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-40 dark:focus-visible:ring-offset-ink-900;
+  }
+  .btn-primary {
+    @apply btn bg-brand-600 bg-brand-gradient text-white shadow-sm hover:brightness-125;
+  }
+  .btn-outline {
+    @apply btn border border-brand-200 bg-white text-brand-700 hover:border-brand-400 hover:bg-brand-50 dark:border-ink-700 dark:bg-ink-900 dark:text-ink-100 dark:hover:bg-ink-800;
+  }
+  .btn-ghost {
+    @apply btn text-ink-500 hover:bg-brand-50 hover:text-brand-700 dark:text-ink-300 dark:hover:bg-ink-800 dark:hover:text-white;
+  }
+  .btn-danger {
+    @apply btn bg-red-600 text-white hover:bg-red-700;
+  }
+
+  .input {
+    @apply w-full rounded-lg border border-ink-200 bg-white px-3 py-2 text-sm text-ink-800 placeholder:text-ink-400 hover:border-ink-300 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/25 dark:border-ink-700 dark:bg-ink-950/40 dark:text-ink-100 dark:hover:border-ink-600 dark:focus:border-brand-400;
+  }
+  .label {
+    @apply mb-1.5 block text-xs font-medium text-ink-600 dark:text-ink-300;
+  }
+
+  .badge {
+    @apply inline-flex items-center whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-medium;
+  }
+
+  /* Navy title band used on every data table */
+  .table-head {
+    @apply bg-[#0C007E] text-left text-xs text-white dark:bg-brand-800;
+  }
+  .table-row {
+    @apply border-b border-ink-100 text-ink-600 transition-colors last:border-0 hover:bg-brand-50/60 dark:border-ink-800 dark:text-ink-300 dark:hover:bg-ink-800/50;
+  }
+
+  /* The muted grey needs to be lighter on dark cards to stay readable */
+  .dark .text-ink-400,
+  .dark .text-ink-500 {
+    @apply text-ink-300;
+  }
 }
 
-.btn {
-  @apply inline-flex items-center justify-center gap-2 rounded-md px-4 py-2 text-sm font-medium transition-colors disabled:opacity-40 disabled:cursor-not-allowed;
+/* Native date, time and file controls follow the theme */
+.dark {
+  color-scheme: dark;
 }
-.btn-primary {
-  @apply btn bg-brand-600 text-white hover:bg-brand-700;
+input[type="checkbox"],
+input[type="radio"] {
+  accent-color: #0b0a8f;
 }
-.btn-outline {
-  @apply btn border border-ink-200 dark:border-ink-700 text-ink-700 dark:text-ink-200 hover:bg-ink-50 dark:hover:bg-ink-800;
+.dark input[type="checkbox"],
+.dark input[type="radio"] {
+  accent-color: #7f86f5;
 }
-.btn-ghost {
-  @apply btn text-ink-500 hover:bg-ink-100 dark:hover:bg-ink-800 dark:text-ink-300;
-}
-.btn-danger {
-  @apply btn bg-red-600 text-white hover:bg-red-700;
-}
-
-.input {
-  @apply w-full rounded-md border border-ink-200 dark:border-ink-700 bg-white dark:bg-ink-900 px-3 py-2 text-sm text-ink-800 dark:text-ink-100 placeholder:text-ink-400 focus:outline-none focus:ring-2 focus:ring-brand-500;
+input[type="file"]::file-selector-button {
+  @apply mr-3 cursor-pointer rounded-lg border-0 bg-brand-50 px-3 py-2 text-xs font-semibold text-brand-700 hover:bg-brand-100 dark:bg-ink-800 dark:text-ink-100;
 }
 
-.label {
-  @apply block text-xs font-medium text-ink-500 dark:text-ink-400 mb-1;
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
 }
-
-.badge {
-  @apply inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium;
-}
-
 
 @media print {
   @page {
@@ -78,6 +129,12 @@ html {
     width: 100%;
     background: white;
     color: black;
+  }
+
+  /* Print on white paper with black text, also from dark mode */
+  .dark #joining-kit-print * {
+    color: black !important;
+    background-color: transparent !important;
   }
 
   #joining-kit-print button {

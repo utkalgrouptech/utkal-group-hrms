@@ -2,6 +2,7 @@
 import bcrypt from "bcryptjs";
 import Admin from "../models/Admin.js";
 import mongoose from "mongoose";
+import { COMPANY_CODES } from "../config/companies.js";
 export const createAdmin = async (req, res) => {
   try {
     const {
@@ -67,7 +68,7 @@ if (
         });
       }
 
-      if (!["UTKAL", "UCL", "TOPFRONT"].includes(assignedCompany)) {
+      if (!COMPANY_CODES.includes(assignedCompany)) {
         return res.status(400).json({
           success: false,
           message: "Invalid assigned company",

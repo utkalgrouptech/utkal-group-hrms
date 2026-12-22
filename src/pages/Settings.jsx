@@ -1,8 +1,8 @@
 import { useState } from "react";
-import { useAuth, ROLES } from "../context/AuthContext";
+import PageHeader from "../components/ui/PageHeader";
+import { useAuth, ROLES, ROLE_LABEL } from "../context/AuthContext";
 import { useTheme } from "../context/ThemeContext";
-import { useData } from "../context/DataContext";
-import Modal from "../components/ui/Modal";
+import EmployeeCodeSettings from "../components/EmployeeCodeSettings";
 
 const NOTIF_KEY = "hr-dashboard:notifications";
 const COMPANY_KEY = "hr-dashboard:company";
@@ -16,14 +16,10 @@ function loadJSON(key, fallback) {
   }
 }
 
-const ROLE_LABEL = { admin: "Admin", hr: "HR", employee: "Employee" };
-
 export default function Settings() {
   const { user } = useAuth();
   const { theme, toggleTheme } = useTheme();
-  const { employees, resetDemoData } = useData();
-  const isAdmin = user.role === ROLES.ADMIN;
-  const me = employees.find((e) => e.id === user.employeeId);
+  const isHQ = user.role !== ROLES.HR;
 
   const [notifications, setNotifications] = useState(() =>
     loadJSON(NOTIF_KEY, {
@@ -36,8 +32,8 @@ export default function Settings() {
 
   const [company, setCompany] = useState(() =>
     loadJSON(COMPANY_KEY, {
-      name: "TalentFlow HR",
-      workWeek: "Sunday – Thursday",
+      name: "Utkal Group",
+      workWeek: "Monday – Saturday",
       annualLeaveDays: 21,
       sickLeaveDays: 14,
     })
@@ -45,7 +41,6 @@ export default function Settings() {
 
   const [savedNotif, setSavedNotif] = useState(false);
   const [savedCompany, setSavedCompany] = useState(false);
-  const [confirmReset, setConfirmReset] = useState(false);
 
   function toggleNotif(key) {
     setNotifications((n) => ({ ...n, [key]: !n[key] }));
@@ -65,37 +60,39 @@ export default function Settings() {
   }
 
   return (
-    <div className="space-y-6 max-w-3xl">
+    <div className="max-w-3xl space-y-6">
+      <PageHeader title="Settings" subtitle="Your account, appearance and company set-up." />
+
       {/* Account */}
-      <section className="card p-5">
-        <h3 className="font-display font-semibold text-ink-900 dark:text-white mb-1">Account</h3>
+      <section className="card p-6">
+        <h3 className="card-title mb-1">Account</h3>
         <p className="text-xs text-ink-500 dark:text-ink-400 mb-4">
-          Your session details for this demo.
+          The account you are signed in with.
         </p>
         <div className="flex items-center gap-4">
-          <span className="flex h-12 w-12 items-center justify-center rounded-full bg-brand-600 text-white font-semibold">
+          <span className="flex h-12 w-12 items-center justify-center rounded-full bg-brand-gradient text-white font-semibold">
             {user.name[0]}
           </span>
           <div>
             <p className="text-sm font-medium text-ink-800 dark:text-ink-100">{user.name}</p>
             <p className="text-xs text-ink-400">
               {ROLE_LABEL[user.role]}
-              {me ? ` · ${me.role} · ${me.department}` : ""}
             </p>
-            {me && <p className="text-xs text-ink-400 mt-0.5">{me.email}</p>}
           </div>
         </div>
-        <p className="mt-4 text-xs text-ink-400">
-          This template uses demo authentication — profile editing, password
-          changes, and 2FA would connect to your real auth provider.
-        </p>
+        {user.role !== ROLES.SUPER_ADMIN && (
+          <p className="mt-4 text-xs text-ink-400">
+            To change your name or password, contact your{" "}
+            {user.role === ROLES.HR ? "HQ Admin or Super Admin" : "Super Admin"}.
+          </p>
+        )}
       </section>
 
       {/* Appearance */}
-      <section className="card p-5">
-        <h3 className="font-display font-semibold text-ink-900 dark:text-white mb-1">Appearance</h3>
+      <section className="card p-6">
+        <h3 className="card-title mb-1">Appearance</h3>
         <p className="text-xs text-ink-500 dark:text-ink-400 mb-4">
-          Choose how TalentFlow HR looks on your device.
+          Choose how Utkal Group HRMS looks on your device.
         </p>
         <div className="flex items-center justify-between">
           <div>
@@ -109,12 +106,12 @@ export default function Settings() {
             aria-checked={theme === "dark"}
             onClick={toggleTheme}
             className={`relative h-6 w-11 shrink-0 rounded-full transition-colors ${
-              theme === "dark" ? "bg-brand-600" : "bg-ink-200 dark:bg-ink-700"
+              theme === "dark" ? "bg-brand-600 dark:bg-brand-500" : "bg-ink-200 dark:bg-ink-700"
             }`}
           >
             <span
-              className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-transform ${
-                theme === "dark" ? "translate-x-5" : "translate-x-0.5"
+              className={`absolute left-0 top-0.5 h-5 w-5 rounded-full bg-white shadow transition-transform ${
+                theme === "dark" ? "tranink-x-5" : "tranink-x-0.5"
               }`}
             />
           </button>
@@ -122,13 +119,13 @@ export default function Settings() {
       </section>
 
       {/* Notifications */}
-      <section className="card p-5">
+      <section className="card p-6">
         <div className="flex items-center justify-between mb-1">
-          <h3 className="font-display font-semibold text-ink-900 dark:text-white">Notifications</h3>
+          <h3 className="card-title">Notifications</h3>
           {savedNotif && <span className="text-xs text-brand-600 dark:text-brand-400">Saved</span>}
         </div>
         <p className="text-xs text-ink-500 dark:text-ink-400 mb-4">
-          Choose what you want to be notified about.
+          Choose what you want to be notified about. Saved in this browser only — notifications are not sent yet.
         </p>
         <div className="space-y-4">
           <ToggleRow
@@ -151,7 +148,7 @@ export default function Settings() {
           />
           <ToggleRow
             label="Product updates"
-            desc="Occasional news about new dashboard features"
+            desc="Occasional news about new HRMS features"
             checked={notifications.productUpdates}
             onChange={() => toggleNotif("productUpdates")}
           />
@@ -159,15 +156,15 @@ export default function Settings() {
         <button className="btn-primary mt-5" onClick={saveNotifications}>Save preferences</button>
       </section>
 
-      {/* Company settings — admin only */}
-      {isAdmin && (
-        <section className="card p-5">
+      {/* Company settings — HQ only */}
+      {isHQ && (
+        <section className="card p-6">
           <div className="flex items-center justify-between mb-1">
-            <h3 className="font-display font-semibold text-ink-900 dark:text-white">Company policy</h3>
+            <h3 className="card-title">Company policy</h3>
             {savedCompany && <span className="text-xs text-brand-600 dark:text-brand-400">Saved</span>}
           </div>
           <p className="text-xs text-ink-500 dark:text-ink-400 mb-4">
-            Visible to Admin only. Used across attendance and leave calculations.
+            Visible to HQ only. Saved in this browser only — not yet used in attendance or leave calculations.
           </p>
           <form onSubmit={saveCompany} className="space-y-4">
             <div>
@@ -212,46 +209,7 @@ export default function Settings() {
         </section>
       )}
 
-      {/* Danger zone — admin only */}
-      {isAdmin && (
-        <section className="card p-5 border-red-200 dark:border-red-900/50">
-          <h3 className="font-display font-semibold text-red-600 mb-1">Danger zone</h3>
-          <p className="text-xs text-ink-500 dark:text-ink-400 mb-4">
-            Resets employees, attendance, leaves, and payroll back to the
-            original demo data. Your notification and company settings above
-            are kept.
-          </p>
-          <button className="btn-danger" onClick={() => setConfirmReset(true)}>
-            Reset demo data
-          </button>
-        </section>
-      )}
-
-      <Modal
-        open={confirmReset}
-        onClose={() => setConfirmReset(false)}
-        title="Reset all demo data?"
-        footer={
-          <>
-            <button className="btn-outline" onClick={() => setConfirmReset(false)}>Cancel</button>
-            <button
-              className="btn-danger"
-              onClick={() => {
-                resetDemoData();
-                setConfirmReset(false);
-              }}
-            >
-              Reset data
-            </button>
-          </>
-        }
-      >
-        <p className="text-sm text-ink-600 dark:text-ink-300">
-          This overwrites every employee, attendance record, leave request,
-          and payslip with the original seed data. Any edits you've made will
-          be lost.
-        </p>
-      </Modal>
+      {isHQ && <EmployeeCodeSettings />}
     </div>
   );
 }
@@ -268,12 +226,12 @@ function ToggleRow({ label, desc, checked, onChange }) {
         aria-checked={checked}
         onClick={onChange}
         className={`relative h-6 w-11 shrink-0 rounded-full transition-colors ${
-          checked ? "bg-brand-600" : "bg-ink-200 dark:bg-ink-700"
+          checked ? "bg-brand-600 dark:bg-brand-500" : "bg-ink-200 dark:bg-ink-700"
         }`}
       >
         <span
-          className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-transform ${
-            checked ? "translate-x-5" : "translate-x-0.5"
+          className={`absolute left-0 top-0.5 h-5 w-5 rounded-full bg-white shadow transition-transform ${
+            checked ? "tranink-x-5" : "tranink-x-0.5"
           }`}
         />
       </button>

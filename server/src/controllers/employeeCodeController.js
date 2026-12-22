@@ -1,7 +1,8 @@
 
 import EmployeeCodeConfig from "../models/EmployeeCodeConfig.js";
 
-const allowedCompanies = ["UTKAL", "UCL", "TOPFRONT"];
+import { COMPANY_CODES as allowedCompanies } from "../config/companies.js";
+import { ensureEmployeeCodeConfigs } from "../services/employeeCodeService.js";
 
 const isAuthorized = (req, res) => {
   if (!["SUPER_ADMIN", "ADMIN"].includes(req.admin?.role)) {
@@ -190,41 +191,7 @@ export const initializeEmployeeCodeConfigs = async (req, res) => {
   try {
     if (!isAuthorized(req, res)) return;
 
-    const defaultConfigs = [
-      {
-        company: "UTKAL",
-        prefix: "UG-",
-        nextNumber: 2675,
-        paddingLength: 0,
-        separator: "",
-      },
-      {
-        company: "UCL",
-        prefix: "",
-        nextNumber: 110168408,
-        paddingLength: 0,
-        separator: "",
-      },
-      {
-        company: "TOPFRONT",
-        prefix: "TPF",
-        nextNumber: 440,
-        paddingLength: 6,
-        separator: "",
-      },
-    ];
-
-    const results = [];
-
-    for (const config of defaultConfigs) {
-      const savedConfig = await EmployeeCodeConfig.findOneAndUpdate(
-        { company: config.company },
-        { $setOnInsert: config },
-        { new: true, upsert: true, runValidators: true }
-      );
-
-      results.push(savedConfig);
-    }
+    const results = await ensureEmployeeCodeConfigs();
 
     return res.status(200).json({
       success: true,

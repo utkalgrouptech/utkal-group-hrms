@@ -23,6 +23,7 @@ import {
       getEmployeeDocumentSummary,
        submitJoiningApplication,
          generateEmployeeJoiningKit,
+         downloadEmployeeJoiningKit,
 } from "../controllers/employeeController.js";
 import authMiddleware from "../middleware/authMiddleware.js";
 import employeeAccessMiddleware from "../middleware/employeeAccessMiddleware.js";
@@ -81,5 +82,6 @@ router.post("/submit-joining", upload.array("documents", 20), submitJoiningAppli
 // Submit an existing Draft or Correction Required application
 router.patch("/:id/submit-joining", upload.array("documents", 20), submitJoiningApplication);
 
+router.get("/:id/joining-kit", downloadEmployeeJoiningKit);
 router.post("/:id/generate-joining-kit", generateEmployeeJoiningKit);
 export default router;

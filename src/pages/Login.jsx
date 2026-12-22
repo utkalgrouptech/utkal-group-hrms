@@ -2,6 +2,11 @@
 import { useState } from "react";
 import { Navigate } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
+import Leaf from "../components/ui/Leaf";
+import Notice from "../components/ui/Notice";
+import Logo from "../components/ui/Logo";
+import coverArt from "../assets/brochure-cover.webp";
+import logo from "../assets/utkal-group-logo.png";
 
 export default function Login() {
   const { user, login, loading } = useAuth();
@@ -39,79 +44,103 @@ export default function Login() {
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-ink-50 dark:bg-ink-950 px-4">
-      <div className="w-full max-w-sm">
-        <div className="text-center mb-8">
-          <span className="inline-flex h-12 w-12 items-center justify-center rounded-lg bg-brand-600 text-white font-display text-xl font-semibold">
-            U
-          </span>
-
-          <h1 className="mt-4 font-display text-2xl font-semibold text-ink-900 dark:text-white">
-            Utkal Group HRMS
-          </h1>
-
-          <p className="mt-1 text-sm text-ink-500 dark:text-ink-400">
-            Sign in to your employee management system
+    <div className="grid min-h-screen bg-white dark:bg-ink-950 lg:grid-cols-2">
+      {/* Brochure cover */}
+      <div className="relative hidden flex-col overflow-hidden bg-white lg:flex">
+        <div className="relative z-10 px-10 pt-12 text-center">
+          <img src={logo} alt="Utkal Group" className="mx-auto h-14 w-auto" />
+          <p className="mt-4 text-xs uppercase tracking-[0.35em] text-brand-600">
+            One Roof Every Solution
           </p>
         </div>
+        <div className="relative -mt-6 min-h-0 flex-1">
+          <img
+            src={coverArt}
+            alt=""
+            className="absolute inset-0 h-full w-full object-cover object-bottom [mask-image:linear-gradient(to_bottom,transparent,black_22%)]"
+          />
+        </div>
+      </div>
 
-        <form onSubmit={handleSubmit} className="card p-6 space-y-4">
-          <div>
-            <label className="label">Email Address</label>
+      <div className="relative flex items-center justify-center overflow-hidden bg-ink-50 px-4 py-10 dark:bg-ink-950">
+        <Leaf className="absolute right-6 top-6 hidden h-12 w-auto lg:block" />
+        <Leaf mono className="pointer-events-none absolute -bottom-24 -right-16 h-[460px] w-auto text-brand-600 opacity-[0.04] dark:text-white" />
 
-            <input
-              className="input"
-              type="email"
-              autoComplete="username"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              placeholder="Enter your registered email"
-              required
-            />
+        <div className="relative w-full max-w-sm">
+          <div className="mb-8">
+            <div className="mb-10 text-center lg:hidden">
+              <Logo className="mx-auto h-12 w-auto" />
+              <p className="mt-3 text-[11px] uppercase tracking-[0.3em] text-ink-500 dark:text-ink-300">
+                One Roof Every Solution
+              </p>
+            </div>
+
+            <h1 className="font-display text-3xl font-bold tracking-tight text-brand-700 dark:text-white">
+              Sign in to HRMS
+            </h1>
+            <div className="mt-3 flex gap-1" aria-hidden="true">
+              <span className="h-1 w-12 rounded-full bg-brand-gradient dark:bg-none dark:bg-brand-400" />
+              <span className="h-1 w-3 rounded-full bg-accent-orange" />
+            </div>
+            <p className="mt-3 text-sm text-ink-500 dark:text-ink-300">
+              Your employee management system
+            </p>
           </div>
 
-          <div>
-            <label className="label">Password</label>
+          <form onSubmit={handleSubmit} className="card space-y-5 p-6">
+            <div>
+              <label className="label">Email Address</label>
 
-            <div className="relative">
               <input
-                className="input pr-16"
-                type={showPassword ? "text" : "password"}
-                autoComplete="current-password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="Enter your password"
+                className="input"
+                type="email"
+                autoComplete="username"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="Enter your registered email"
                 required
               />
-
-              <button
-                type="button"
-                onClick={() => setShowPassword((value) => !value)}
-                className="absolute right-2 top-1/2 -translate-y-1/2 text-xs text-ink-400 hover:text-ink-600 dark:hover:text-ink-200"
-              >
-                {showPassword ? "Hide" : "Show"}
-              </button>
             </div>
-          </div>
 
-          {error && (
-            <p className="text-sm text-red-600 bg-red-50 dark:bg-red-950/40 rounded-md px-3 py-2">
-              {error}
-            </p>
-          )}
+            <div>
+              <label className="label">Password</label>
 
-          <button
-            type="submit"
-            disabled={submitting}
-            className="btn-primary btn-block disabled:opacity-60"
-          >
-            {submitting ? "Signing in..." : "Sign in"}
-          </button>
-        </form>
+              <div className="relative">
+                <input
+                  className="input pr-16"
+                  type={showPassword ? "text" : "password"}
+                  autoComplete="current-password"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="Enter your password"
+                  required
+                />
 
-        <p className="mt-5 text-center text-xs text-ink-400">
-          Utkal Group HRMS · Secure Administrator Login
-        </p>
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((value) => !value)}
+                  className="absolute right-2 top-1/2 -translate-y-1/2 rounded px-2 py-1 text-xs font-medium text-brand-600 hover:text-brand-500 dark:text-brand-300"
+                >
+                  {showPassword ? "Hide" : "Show"}
+                </button>
+              </div>
+            </div>
+
+            <Notice>{error}</Notice>
+
+            <button
+              type="submit"
+              disabled={submitting}
+              className="btn-primary w-full !py-2.5 disabled:opacity-60"
+            >
+              {submitting ? "Signing in..." : "Sign in"}
+            </button>
+          </form>
+
+          <p className="mt-5 text-center text-xs text-ink-400">
+            Utkal Group HRMS · Secure Administrator Login
+          </p>
+        </div>
       </div>
     </div>
   );

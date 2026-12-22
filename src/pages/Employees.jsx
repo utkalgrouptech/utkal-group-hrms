@@ -1,9 +1,19 @@
 
 import { useCallback, useEffect, useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
+import PageHeader from "../components/ui/PageHeader";
+import Notice from "../components/ui/Notice";
+import Modal from "../components/ui/Modal";
+import Icon from "../components/ui/Icon";
 import api from "../api/axios";
+import { companyName } from "../data/companies";
+import { downloadFile } from "../utils/download";
 import { useAuth, ROLES } from "../context/AuthContext";
 import Badge from "../components/ui/Badge";
+import EmployeeDetails, {
+  EDITABLE_STATUSES,
+  formatDate,
+} from "../components/employees/EmployeeDetails";
 
 const STATUS_OPTIONS = [
   { value: "", label: "All joining statuses" },
@@ -18,30 +28,45 @@ const STATUS_OPTIONS = [
 const getName = (employee) =>
   employee.personalDetails?.name || "Unnamed employee";
 
-const formatDate = (date) => {
-  if (!date) return "—";
-  const parsed = new Date(date);
-  return Number.isNaN(parsed.getTime())
-    ? "—"
-    : parsed.toLocaleDateString("en-IN", {
-        day: "2-digit",
-        month: "short",
-        year: "numeric",
-      });
-};
+const editLink = (employee) => `/employee-application?id=${employee._id}`;
+const isEditable = (employee) => EDITABLE_STATUSES.includes(employee.status);
 
 const getStatusLabel = (status) =>
   STATUS_OPTIONS.find((option) => option.value === status)?.label ||
   status ||
   "Unknown";
 
-function DetailItem({ label, value }) {
+function JoiningKitButton({ employee }) {
+  const [state, setState] = useState({ busy: false, error: "" });
+
+  const download = async () => {
+    setState({ busy: true, error: "" });
+    try {
+      await downloadFile(
+        `/employees/${employee._id}/joining-kit`,
+        `Joining-Kit-${employee.employeeId}.pdf`
+      );
+      setState({ busy: false, error: "" });
+    } catch (error) {
+      setState({ busy: false, error: error.message });
+    }
+  };
+
   return (
-    <div className="rounded-lg border border-ink-100 p-3 dark:border-ink-800">
-      <p className="text-xs text-ink-400">{label}</p>
-      <p className="mt-1 break-words text-sm font-medium text-ink-800 dark:text-ink-100">
-        {value || "—"}
-      </p>
+    <div className="mr-auto">
+      <button
+        type="button"
+        className="btn-primary"
+        disabled={state.busy}
+        onClick={download}
+      >
+        {state.busy ? "Preparing PDF..." : "Download joining kit"}
+      </button>
+      {state.error && (
+        <p role="alert" className="mt-2 text-xs text-red-600 dark:text-red-400">
+          {state.error}
+        </p>
+      )}
     </div>
   );
 }
@@ -49,7 +74,6 @@ function DetailItem({ label, value }) {
 export default function Employees() {
   const { user } = useAuth();
 
-  const isSiteHR = user?.role === ROLES.HR;
   const canManage = [ROLES.SUPER_ADMIN, ROLES.ADMIN].includes(user?.role);
 
   const [employees, setEmployees] = useState([]);
@@ -177,26 +201,23 @@ const [status, setStatus] = useState(urlStatus);
   };
 
   return (
-    <div className="space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h2 className="text-lg font-semibold text-ink-900 dark:text-white">
-            Employee Directory
-          </h2>
-          <p className="mt-1 text-sm text-ink-500 dark:text-ink-400">
-            View and manage employee records and joining status.
-          </p>
+    <div className="space-y-6">
+      <PageHeader
+        title="Employee Directory"
+        subtitle="View and manage employee records and joining status."
+      >
+        <div className="card flex items-center gap-3 px-4 py-2">
+          <span className="flex h-9 w-9 items-center justify-center rounded-full bg-brand-gradient text-white">
+            <Icon name="users" />
+          </span>
+          <div>
+            <p className="text-xs text-ink-500 dark:text-ink-300">Total employees</p>
+            <p className="font-display text-xl font-bold leading-tight text-brand-700 dark:text-white">
+              {pagination.totalEmployees}
+            </p>
+          </div>
         </div>
-
-        <div className="rounded-xl border border-ink-100 bg-white px-4 py-2 dark:border-ink-800 dark:bg-ink-900">
-          <p className="text-xs text-ink-500 dark:text-ink-400">
-            Total employees
-          </p>
-          <p className="text-xl font-semibold text-ink-900 dark:text-white">
-            {pagination.totalEmployees}
-          </p>
-        </div>
-      </div>
+      </PageHeader>
 
       <div className="card p-4">
         <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
@@ -240,17 +261,13 @@ const [status, setStatus] = useState(urlStatus);
         </div>
       </div>
 
-      {error && (
-        <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-900 dark:bg-red-950/30 dark:text-red-300">
-          {error}
-        </div>
-      )}
+      <Notice>{error}</Notice>
 
       <div className="card overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full min-w-[900px] text-sm">
             <thead>
-              <tr className="border-b border-ink-100 bg-ink-50/70 text-left text-xs text-ink-500 dark:border-ink-800 dark:bg-ink-900/60 dark:text-ink-400">
+              <tr className="table-head">
                 <th className="p-4 font-medium">Employee</th>
                 <th className="p-4 font-medium">Designation</th>
                 <th className="p-4 font-medium">Company</th>
@@ -258,7 +275,9 @@ const [status, setStatus] = useState(urlStatus);
                 <th className="p-4 font-medium">Joining date</th>
                 <th className="p-4 font-medium">Joining status</th>
                 <th className="p-4 font-medium">Account</th>
-                <th className="p-4 text-right font-medium">Actions</th>
+                <th className="sticky right-0 bg-[#0C007E] p-4 text-right font-medium dark:bg-brand-800">
+                  Actions
+                </th>
               </tr>
             </thead>
 
@@ -282,17 +301,15 @@ const [status, setStatus] = useState(urlStatus);
                   return (
                     <tr
                       key={employee._id}
-                      className="border-b border-ink-50 last:border-0 dark:border-ink-800/60"
+                      className="table-row"
                     >
                       <td className="p-4">
-                        <div className="flex items-center gap-5">
-                          <div className="min-w-[110px] font-semibold text-ink-800 dark:text-ink-100">
-                            {employee.employeeId || "ID not generated"}
-                          </div>
-                          <div className="font-medium text-ink-600 dark:text-ink-300">
-                            {name}
-                          </div>
-                        </div>
+                        <p className="whitespace-nowrap font-medium text-ink-800 dark:text-ink-100">
+                          {name}
+                        </p>
+                        <p className="mt-0.5 whitespace-nowrap text-xs text-ink-400">
+                          {employee.employeeId || "ID not generated"}
+                        </p>
                       </td>
 
                       <td className="p-4 text-ink-600 dark:text-ink-300">
@@ -300,7 +317,7 @@ const [status, setStatus] = useState(urlStatus);
                       </td>
 
                       <td className="p-4 text-ink-600 dark:text-ink-300">
-                        {employee.employmentDetails?.company || "—"}
+                        {companyName(employee.employmentDetails?.company)}
                       </td>
 
                       <td className="p-4 text-ink-600 dark:text-ink-300">
@@ -330,15 +347,29 @@ const [status, setStatus] = useState(urlStatus);
                         </span>
                       </td>
 
-                      <td className="p-4">
-                        <div className="flex justify-end gap-2">
+                      {/* Stays in view when the table is wider than the screen */}
+                      <td className="sticky right-0 border-l border-ink-100 bg-white p-3 dark:border-ink-800 dark:bg-ink-900">
+                        <div className="flex flex-col justify-end gap-2 xl:flex-row">
                           <button
                             type="button"
-                            className="btn-ghost !px-3 !py-1.5 text-xs"
+                            className="btn-outline !px-3 !py-1.5 text-xs"
+                            aria-label={`View ${name}`}
                             onClick={() => handleViewEmployee(employee._id)}
                           >
+                            <Icon name="eye" className="h-4 w-4" />
                             View
                           </button>
+
+                          {isEditable(employee) && (
+                            <Link
+                              to={editLink(employee)}
+                              className="btn-primary !px-3 !py-1.5 text-xs"
+                              aria-label={`Edit ${name}`}
+                            >
+                              <Icon name="edit" className="h-4 w-4" />
+                              Edit
+                            </Link>
+                          )}
 
                           {canManage && (
                             <button
@@ -347,7 +378,7 @@ const [status, setStatus] = useState(urlStatus);
                               onClick={() => handleToggleActive(employee)}
                               className={`btn-ghost !px-3 !py-1.5 text-xs ${
                                 employee.isActive
-                                  ? "text-red-600"
+                                  ? "text-red-600 dark:text-red-400"
                                   : "text-green-600"
                               } disabled:opacity-50`}
                             >
@@ -400,42 +431,40 @@ const [status, setStatus] = useState(urlStatus);
       </div>
 
       {(detailsLoading || detailsError || selectedEmployee) && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
-          onClick={() => {
+        <Modal
+          open
+          wide
+          title="Employee Details"
+          subtitle={selectedEmployee ? getStatusLabel(selectedEmployee.status) : ""}
+          footer={
+            selectedEmployee && (
+              <>
+                {selectedEmployee.status === "APPROVED" && (
+                  <JoiningKitButton employee={selectedEmployee} />
+                )}
+                <button
+                  type="button"
+                  className="btn-outline"
+                  onClick={() => setSelectedEmployee(null)}
+                >
+                  Close
+                </button>
+                {isEditable(selectedEmployee) && (
+                  <Link to={editLink(selectedEmployee)} className="btn-primary">
+                    <Icon name="edit" className="h-4 w-4" />
+                    Edit details
+                  </Link>
+                )}
+              </>
+            )
+          }
+          onClose={() => {
             if (!detailsLoading) {
               setSelectedEmployee(null);
               setDetailsError("");
             }
           }}
         >
-          <div
-            className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl bg-white p-6 shadow-xl dark:bg-ink-900"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="mb-5 flex items-center justify-between">
-              <div>
-                <h2 className="text-lg font-semibold text-ink-900 dark:text-white">
-                  Employee Details
-                </h2>
-                <p className="mt-1 text-xs text-ink-500 dark:text-ink-400">
-                  Employee record information
-                </p>
-              </div>
-
-              <button
-                type="button"
-                className="btn-ghost"
-                disabled={detailsLoading}
-                onClick={() => {
-                  setSelectedEmployee(null);
-                  setDetailsError("");
-                }}
-              >
-                Close
-              </button>
-            </div>
-
             {detailsLoading ? (
               <p className="py-10 text-center text-sm text-ink-500">
                 Loading employee details...
@@ -445,70 +474,9 @@ const [status, setStatus] = useState(urlStatus);
                 {detailsError}
               </p>
             ) : selectedEmployee ? (
-              <>
-                <div className="mb-5 rounded-xl bg-primary-50 p-4 dark:bg-primary-900/20">
-                  <p className="text-xs text-primary-600 dark:text-primary-300">
-                    Employee ID
-                  </p>
-                  <h3 className="mt-1 text-xl font-bold text-ink-900 dark:text-white">
-                    {selectedEmployee.employeeId || "ID not generated"}
-                  </h3>
-                  <p className="mt-1 text-sm text-ink-600 dark:text-ink-300">
-                    {getName(selectedEmployee)}
-                  </p>
-                </div>
-
-                <h3 className="mb-3 font-semibold text-ink-900 dark:text-white">
-                  Employment Information
-                </h3>
-
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                  <DetailItem
-                    label="Designation"
-                    value={selectedEmployee.employmentDetails?.designation}
-                  />
-                  <DetailItem
-                    label="Company"
-                    value={selectedEmployee.employmentDetails?.company}
-                  />
-                  <DetailItem
-                    label="Client Site"
-                    value={selectedEmployee.employmentDetails?.clientSite}
-                  />
-                  <DetailItem
-                    label="Site Location"
-                    value={selectedEmployee.employmentDetails?.siteLocation}
-                  />
-                  <DetailItem
-                    label="Joining Date"
-                    value={formatDate(
-                      selectedEmployee.personalDetails?.dateOfJoining ||
-                        selectedEmployee.employmentDetails?.joinedAt
-                    )}
-                  />
-                  <DetailItem
-                    label="Joining Status"
-                    value={getStatusLabel(selectedEmployee.status)}
-                  />
-                  <DetailItem
-                    label="Account Status"
-                    value={selectedEmployee.isActive ? "Active" : "Inactive"}
-                  />
-                </div>
-
-                <div className="mt-5 flex justify-end">
-                  <button
-                    type="button"
-                    className="btn-outline"
-                    onClick={() => setSelectedEmployee(null)}
-                  >
-                    Close Details
-                  </button>
-                </div>
-              </>
+              <EmployeeDetails employee={selectedEmployee} />
             ) : null}
-          </div>
-        </div>
+        </Modal>
       )}
     </div>
   );

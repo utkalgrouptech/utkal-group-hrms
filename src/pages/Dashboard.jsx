@@ -3,8 +3,12 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import api from "../api/axios";
+import { companyName } from "../data/companies";
 import StatCard from "../components/ui/StatCard";
-import DepartmentPieChart from "../components/charts/DepartmentPieChart";
+import Notice from "../components/ui/Notice";
+import Icon from "../components/ui/Icon";
+import DepartmentPieChart, { sliceColor } from "../components/charts/DepartmentPieChart";
+import plantPhoto from "../assets/brochure-plant.webp";
 
 const getToday = () => {
   const now = new Date();
@@ -15,18 +19,12 @@ const getToday = () => {
   return `${year}-${month}-${day}`;
 };
 
-const COMPANY_NAMES = {
-  UTKAL: "Utkal Group",
-  UCL: "UCL",
-  TOPFRONT: "Topfront",
-};
-
 const STATUS_ITEMS = [
-  { key: "PRESENT", label: "Present" },
-  { key: "ABSENT", label: "Absent" },
-  { key: "HALF_DAY", label: "Half Day" },
-  { key: "LEAVE", label: "On Leave" },
-  { key: "WEEKLY_OFF", label: "Weekly Off" },
+  { key: "PRESENT", label: "Present", bar: "bg-accent-green" },
+  { key: "ABSENT", label: "Absent", bar: "bg-red-600" },
+  { key: "HALF_DAY", label: "Half Day", bar: "bg-accent-orange" },
+  { key: "LEAVE", label: "On Leave", bar: "bg-brand-500 dark:bg-brand-400" },
+  { key: "WEEKLY_OFF", label: "Weekly Off", bar: "bg-ink-400" },
 ];
 
 export default function Dashboard() {
@@ -219,10 +217,12 @@ export default function Dashboard() {
       }
     });
 
-    return Object.entries(counts).map(([company, count]) => ({
-      department: COMPANY_NAMES[company] || company,
-      count,
-    }));
+    return Object.entries(counts)
+      .map(([company, count]) => ({
+        department: companyName(company),
+        count,
+      }))
+      .sort((a, b) => b.count - a.count);
   }, [employees]);
 
   const formattedDate = new Date(`${today}T00:00:00`).toLocaleDateString(
@@ -250,42 +250,49 @@ export default function Dashboard() {
   }
 
   return (
-    <div className="space-y-6">
-      {/* Dashboard Header */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="font-display text-2xl font-semibold text-ink-900 dark:text-white">
-            Dashboard
-          </h1>
+    <div className="space-y-8">
+      {/* Welcome banner: navy band, orange stripe and angled photo from the brochure */}
+      <section className="relative isolate overflow-hidden rounded-2xl bg-brand-700 bg-brand-gradient text-white shadow-lift">
+        <div
+          aria-hidden="true"
+          className="absolute inset-y-0 right-0 -z-10 hidden w-1/2 bg-accent-orange [clip-path:polygon(96px_0,100%_0,100%_100%,0_100%)] md:block"
+        />
+        <img
+          src={plantPhoto}
+          alt=""
+          className="absolute inset-y-0 right-0 -z-10 hidden h-full w-[calc(50%-14px)] object-cover object-[50%_60%] [clip-path:polygon(96px_0,100%_0,100%_100%,0_100%)] md:block"
+        />
 
-          <p className="mt-1 text-sm text-ink-500 dark:text-ink-400">
+        <div className="px-6 py-8 md:w-1/2 md:py-10 lg:px-8">
+          <p className="text-sm text-white/80">{formattedDate}</p>
+          <h1 className="mt-2 font-display text-2xl font-bold tracking-tight sm:text-3xl">
             Welcome back, {user?.name || "User"}
+          </h1>
+          <p className="mt-2 text-sm text-white/80">
+            {pendingAttendance > 0
+              ? `${pendingAttendance} ${pendingAttendance === 1 ? "employee still needs" : "employees still need"} attendance marked for today.`
+              : employees.length > 0
+                ? "Attendance is complete for today."
+                : "Approved employees and their attendance will appear here."}
           </p>
 
-          <p className="mt-1 text-xs text-ink-400 dark:text-ink-500">
-            {formattedDate}
-          </p>
+          <button
+            type="button"
+            onClick={loadDashboard}
+            disabled={refreshing}
+            className="btn mt-5 bg-white text-brand-700 hover:bg-brand-50 focus-visible:ring-white focus-visible:ring-offset-brand-700"
+          >
+            <Icon name="refresh" size={16} className={refreshing ? "animate-spin" : ""} />
+            {refreshing ? "Refreshing..." : "Refresh"}
+          </button>
         </div>
-
-        <button
-          type="button"
-          onClick={loadDashboard}
-          disabled={refreshing}
-          className="rounded-lg border border-ink-200 bg-white px-4 py-2 text-sm font-medium text-ink-700 transition hover:bg-ink-50 disabled:cursor-not-allowed disabled:opacity-60 dark:border-ink-700 dark:bg-ink-900 dark:text-ink-200 dark:hover:bg-ink-800"
-        >
-          {refreshing ? "Refreshing..." : "Refresh"}
-        </button>
-      </div>
+      </section>
 
       {/* Error Message */}
       {error && (
-        <div className="rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700 dark:border-red-900 dark:bg-red-950/30 dark:text-red-300">
-          <p className="font-medium">
-            Dashboard data could not be loaded.
-          </p>
-
+        <Notice>
+          <p className="font-medium">Dashboard data could not be loaded.</p>
           <p className="mt-1">{error}</p>
-
           <button
             type="button"
             onClick={loadDashboard}
@@ -293,7 +300,7 @@ export default function Dashboard() {
           >
             Try again
           </button>
-        </div>
+        </Notice>
       )}
 
       {/* Employee Statistics */}
@@ -301,12 +308,14 @@ export default function Dashboard() {
         <StatCard
           label="Total Employees"
           value={employees.length}
+          icon="users"
           description="Active and approved employees"
         />
 
         <StatCard
           label="Present Today"
           value={summary.PRESENT}
+          icon="check"
           description="Attendance marked present"
           accent="green"
         />
@@ -314,6 +323,7 @@ export default function Dashboard() {
         <StatCard
           label="Absent Today"
           value={summary.ABSENT}
+          icon="x"
           description="Attendance marked absent"
           accent="red"
         />
@@ -321,6 +331,7 @@ export default function Dashboard() {
         <StatCard
           label="Pending Attendance"
           value={pendingAttendance}
+          icon="clock"
           description="Attendance not yet marked"
           accent="orange"
         />
@@ -328,16 +339,14 @@ export default function Dashboard() {
 
       {/* HQ Employee Verification Statistics */}
       {isHQ && (
-        <div>
-          <div className="mb-3">
-            <h2 className="font-display text-lg font-semibold text-ink-900 dark:text-white">
-              Employee Document Verification
-            </h2>
+        <section>
+          <h2 className="font-display text-lg font-semibold text-brand-700 dark:text-white">
+            Employee Document Verification
+          </h2>
 
-            <p className="mt-1 text-xs text-ink-500 dark:text-ink-400">
-              Joining applications and document review overview
-            </p>
-          </div>
+          <p className="mb-4 mt-1 text-sm text-ink-500 dark:text-ink-300">
+            Joining applications and document review overview
+          </p>
 
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
             {[
@@ -345,68 +354,54 @@ export default function Dashboard() {
                 label: "Pending Verifications",
                 value: verificationStats.pendingVerifications,
                 description: "Applications awaiting HQ verification",
-                color: "text-orange-600",
+                icon: "send",
+                accent: "orange",
               },
               {
                 label: "Documents to Review",
                 value: verificationStats.documentsToReview,
                 description: "Uploaded documents awaiting review",
-                color: "text-blue-600",
+                icon: "file",
+                accent: "blue",
               },
               {
                 label: "Rejected Documents",
                 value: verificationStats.rejectedDocuments,
                 description: "Documents requiring correction",
-                color: "text-red-600",
+                icon: "alert",
+                accent: "red",
               },
               {
                 label: "Recently Verified",
                 value: verificationStats.recentlyVerified,
                 description: "Applications verified in last 7 days",
-                color: "text-green-600",
+                icon: "clipboard-check",
+                accent: "green",
               },
             ].map((item) => (
-              <button
+              <StatCard
                 key={item.label}
-                type="button"
+                {...item}
                 onClick={() => navigate("/document-verification")}
-                className="card p-5 text-left transition hover:-translate-y-0.5 hover:shadow-md"
-              >
-                <p className="text-sm text-ink-500 dark:text-ink-400">
-                  {item.label}
-                </p>
-
-                <p
-                  className={`mt-2 font-display text-3xl font-semibold ${item.color}`}
-                >
-                  {item.value}
-                </p>
-
-                <p className="mt-1 text-xs text-ink-400">
-                  {item.description}
-                </p>
-              </button>
+              />
             ))}
           </div>
-        </div>
+        </section>
       )}
 
       {/* Attendance Overview */}
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
-        <div className="card p-5 lg:col-span-2">
-          <div className="mb-5 flex flex-wrap items-center justify-between gap-2">
+        <section className="card p-6 lg:col-span-2">
+          <div className="mb-6 flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h3 className="font-display font-semibold text-ink-900 dark:text-white">
-                Today's Attendance Overview
-              </h3>
-
-              <p className="mt-1 text-xs text-ink-500 dark:text-ink-400">
-                Actual attendance records for {today}
+              <h2 className="card-title">Today's Attendance Overview</h2>
+              <p className="mt-1 text-xs text-ink-500 dark:text-ink-300">
+                Share of the attendance marked today
               </p>
             </div>
 
-            <span className="rounded-full bg-brand-50 px-3 py-1 text-xs font-medium text-brand-700 dark:bg-brand-950 dark:text-brand-300">
-              {summary.total} Records
+            <span className="badge bg-brand-50 !py-1 text-brand-700 dark:bg-ink-800 dark:text-ink-100">
+              {summary.total} {summary.total === 1 ? "Record" : "Records"}
             </span>
           </div>
 
@@ -422,22 +417,23 @@ export default function Dashboard() {
               return (
                 <div key={item.key}>
                   <div className="mb-2 flex items-center justify-between text-sm">
-                    <span className="text-ink-600 dark:text-ink-300">
+                    <span className="flex items-center gap-2 text-ink-600 dark:text-ink-200">
+                      <span aria-hidden="true" className={`h-2.5 w-2.5 rounded-full ${item.bar}`} />
                       {item.label}
                     </span>
 
                     <span className="font-semibold tabular-nums text-ink-900 dark:text-white">
                       {count}
 
-                      <span className="ml-2 text-xs font-normal text-ink-400">
+                      <span className="ml-2 inline-block w-9 text-right text-xs font-normal text-ink-400">
                         {percentage}%
                       </span>
                     </span>
                   </div>
 
-                  <div className="h-2 overflow-hidden rounded-full bg-ink-100 dark:bg-ink-800">
+                  <div className="h-2.5 overflow-hidden rounded-full bg-ink-100 dark:bg-ink-800">
                     <div
-                      className="h-full rounded-full bg-brand-600 transition-all duration-500"
+                      className={`h-full rounded-full transition-all duration-500 ${item.bar}`}
                       style={{ width: `${percentage}%` }}
                     />
                   </div>
@@ -446,85 +442,68 @@ export default function Dashboard() {
             })}
           </div>
 
-          <div className="mt-5 border-t border-ink-100 pt-4 dark:border-ink-800">
-            <div className="flex items-center justify-between text-sm">
-              <span className="text-ink-500 dark:text-ink-400">
-                Attendance not marked
-              </span>
+          <div className="mt-6 flex items-center justify-between border-t border-ink-100 pt-4 text-sm dark:border-ink-800">
+            <span className="text-ink-500 dark:text-ink-300">
+              Attendance not marked
+            </span>
 
-              <span className="font-semibold text-orange-600 dark:text-orange-400">
-                {pendingAttendance} Pending
-              </span>
-            </div>
+            <span className="font-semibold text-orange-700 dark:text-orange-400">
+              {pendingAttendance} Pending
+            </span>
           </div>
-        </div>
+        </section>
 
         {/* Company Distribution */}
-        <div className="card p-5">
-          <h3 className="font-display font-semibold text-ink-900 dark:text-white">
-            Employees by Company
-          </h3>
+        <section className="card p-6">
+          <h2 className="card-title">Employees by Company</h2>
 
-          <p className="mb-4 mt-1 text-xs text-ink-500 dark:text-ink-400">
+          <p className="mb-4 mt-1 text-xs text-ink-500 dark:text-ink-300">
             Workforce distribution
           </p>
 
           <DepartmentPieChart data={companyData} />
 
-          <div className="mt-3 space-y-3">
-            {companyData.length === 0 ? (
-              <p className="text-sm text-ink-400">
-                No company data available.
-              </p>
-            ) : (
-              companyData.map((item) => (
-                <div
+          {companyData.length > 0 && (
+            <ul className="mt-4 max-h-56 space-y-2.5 overflow-y-auto">
+              {companyData.map((item, index) => (
+                <li
                   key={item.department}
-                  className="flex items-center justify-between text-sm"
+                  className="flex items-center justify-between gap-3 text-sm"
                 >
-                  <span className="text-ink-600 dark:text-ink-300">
-                    {item.department}
+                  <span className="flex min-w-0 items-center gap-2 text-ink-600 dark:text-ink-200">
+                    <span
+                      aria-hidden="true"
+                      className="h-2.5 w-2.5 shrink-0 rounded-full"
+                      style={{ background: sliceColor(index, companyData.length) }}
+                    />
+                    <span className="truncate">{item.department}</span>
                   </span>
 
-                  <span className="font-semibold text-ink-900 dark:text-white">
+                  <span className="font-semibold tabular-nums text-ink-900 dark:text-white">
                     {item.count}
                   </span>
-                </div>
-              ))
-            )}
-          </div>
-        </div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
       </div>
 
       {/* Additional Attendance Information */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-        <div className="card p-5">
-          <p className="text-sm text-ink-500 dark:text-ink-400">
-            Employees on Leave
-          </p>
+        <StatCard
+          label="Employees on Leave"
+          value={summary.LEAVE}
+          icon="calendar"
+          description="Based on today's attendance records"
+        />
 
-          <p className="mt-2 font-display text-2xl font-semibold text-ink-900 dark:text-white">
-            {summary.LEAVE}
-          </p>
-
-          <p className="mt-1 text-xs text-ink-400">
-            Based on today's attendance records
-          </p>
-        </div>
-
-        <div className="card p-5">
-          <p className="text-sm text-ink-500 dark:text-ink-400">
-            Weekly Off
-          </p>
-
-          <p className="mt-2 font-display text-2xl font-semibold text-ink-900 dark:text-white">
-            {summary.WEEKLY_OFF}
-          </p>
-
-          <p className="mt-1 text-xs text-ink-400">
-            Employees marked weekly off today
-          </p>
-        </div>
+        <StatCard
+          label="Weekly Off"
+          value={summary.WEEKLY_OFF}
+          icon="sun"
+          description="Employees marked weekly off today"
+        />
       </div>
     </div>
   );

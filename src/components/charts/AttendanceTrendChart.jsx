@@ -15,7 +15,7 @@ export default function AttendanceTrendChart({ data = [] }) {
   return (
     <div className="w-full">
       {!hasData ? (
-        <div className="flex h-[260px] items-center justify-center rounded-lg bg-slate-50 text-sm text-slate-400 dark:bg-ink-800/50">
+        <div className="flex h-[260px] items-center justify-center rounded-lg bg-brand-50/60 text-sm text-ink-500 dark:bg-ink-800/40 dark:text-ink-300">
           No attendance history available
         </div>
       ) : (
@@ -27,14 +27,14 @@ export default function AttendanceTrendChart({ data = [] }) {
             <CartesianGrid
               strokeDasharray="4 5"
               vertical={false}
-              stroke="#E5E7EB"
+              stroke="rgba(110, 119, 147, 0.25)"
             />
 
             <XAxis
               dataKey="date"
               axisLine={false}
               tickLine={false}
-              tick={{ fontSize: 11, fill: "#94A3B8" }}
+              tick={{ fontSize: 11, fill: "#7C85A0" }}
               dy={10}
             />
 
@@ -42,7 +42,7 @@ export default function AttendanceTrendChart({ data = [] }) {
               domain={[0, 100]}
               axisLine={false}
               tickLine={false}
-              tick={{ fontSize: 11, fill: "#94A3B8" }}
+              tick={{ fontSize: 11, fill: "#7C85A0" }}
               tickFormatter={(value) => `${value}%`}
               ticks={[0, 25, 50, 75, 100]}
             />
@@ -66,17 +66,17 @@ export default function AttendanceTrendChart({ data = [] }) {
             <Line
               type="monotone"
               dataKey="rate"
-              stroke="#2563EB"
+              stroke="#3D43D6"
               strokeWidth={3}
               dot={{
                 r: 3,
-                fill: "#2563EB",
+                fill: "#3D43D6",
                 strokeWidth: 2,
                 stroke: "#FFFFFF",
               }}
               activeDot={{
                 r: 6,
-                fill: "#2563EB",
+                fill: "#3D43D6",
                 stroke: "#FFFFFF",
                 strokeWidth: 3,
               }}

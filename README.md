@@ -1,84 +1,84 @@
-# TalentFlow HR — React HR Dashboard Template
+# Utkal Group HRMS
 
-A full HR dashboard template built with **React + Vite + Tailwind CSS**,
-featuring role-based access (Admin / HR / Employee), dark mode, and a
-responsive layout. All data is demo data stored in `localStorage` — swap
-it for real API calls when you're ready to ship.
+HR management system for Utkal Group: employee joining applications, document
+verification, approvals, joining-kit PDFs, attendance, leave, tasks and payroll.
 
-## Quick start
+| Part | Technology | Folder | Local address |
+|---|---|---|---|
+| Web app | React, Vite, Tailwind CSS | `src/` | http://localhost:5173 |
+| API | Node.js, Express, Mongoose | `server/` | http://localhost:5000 |
+| Database | MongoDB | – | `localhost:27017` |
 
-```bash
-npm install
-npm run dev
-```
+## Run it locally
 
-Open the URL Vite prints (usually `http://localhost:5173`).
+You need Node.js and a MongoDB server.
 
-To build for production:
+1. Install packages: run `npm install` here, then again inside `server/`.
+2. Create `server/.env`:
 
-```bash
-npm run build
-npm run preview   # serve the production build locally
-```
+   ```
+   PORT=5000
+   CLIENT_URL=http://localhost:5173
+   MONGODB_URI=mongodb://127.0.0.1:27017/utkal_hrms
+   JWT_SECRET=<long random string>
+   ```
 
-## Demo login
+3. Start MongoDB, then run `npm run dev` inside `server/` and `npm run dev` here.
 
-There's no real backend — the login screen lets you pick a role:
+On Windows, `start-local.cmd` starts all three. It expects MongoDB in
+`%USERPROFILE%\mongodb`.
 
-- **Admin** — full access to everything, including deleting employees
-- **HR** — manage employees, attendance, leaves, payroll (view only), reports
-- **Employee** — personal dashboard, check in/out, request leave, view own payslip
+### First-time setup
 
-Switch roles anytime from the avatar menu (top right → "Switch role / Log out").
+- **Super Admin:** send `name`, `email` and `password` to
+  `POST /api/auth/register`. This works only while no accounts exist.
+- **Employee IDs:** formats for every company are created when the server starts.
+  Change them under Settings.
 
-## Project structure
+## Roles
 
-```
-src/
-  context/       AuthContext, ThemeContext, DataContext (all state lives here)
-  data/          mockData.js — all seed/demo data in one place
-  components/
-    layout/      Sidebar, Topbar, Layout, ProtectedRoute
-    ui/          StatCard, Badge, Modal
-    charts/      Recharts wrappers (line, pie, bar)
-  pages/         Login, Dashboard, Employees, Attendance, Leaves, Payroll, Reports
-```
+| Role | Access |
+|---|---|
+| Super Admin | All sites. Creates HQ Admin and Site HR accounts. Can approve with missing documents if a reason is given. |
+| HQ Admin | All sites. Verifies and approves employees, and creates Site HR accounts. |
+| Site HR | Only employees at the assigned company and site. |
 
-## What's implemented
+All three can edit an employee while the application is a draft or needs
+correction. Only Site HR can submit it, and it is locked after that.
 
-- **Dashboard** — company-wide stats & charts for Admin/HR, a personalized
-  view (today's status, leave balance, latest payslip) for Employees
-- **Employees** — search, filter by department, add/edit, delete (Admin only)
-- **Attendance** — check-in/out for employees, full team log with filters for Admin/HR
-- **Leaves** — request form for employees, approve/reject queue for Admin/HR
-- **Payroll** — editable (Admin), read-only (HR), own payslip only (Employee)
-- **Tasks** — Admin/HR assign, edit, and delete tasks for any employee; Employees see only their own tasks and update status (To Do / In Progress / Done)
-- **Reports** — headcount, attendance trend, payroll cost trend, leave breakdown
-- **Dark mode** — persisted, toggle in the top bar
-- **Responsive** — sidebar collapses into a mobile drawer under `lg` breakpoint
+## Where things live
 
-## Customizing for your buyer / your own brand
+| To change | Edit |
+|---|---|
+| Group companies | `server/src/config/companies.js` (used by the API and the web app) |
+| Documents required to join | `server/src/config/requiredDocuments.js` |
+| PF and ESI rates | `server/src/config/payrollRules.js` |
+| Joining-kit wording | `server/src/services/joiningKitText.js` |
 
-1. **Brand name & colors** — `src/data/mockData.js` has no branding; the name
-   "TalentFlow HR" lives in `index.html`, `Sidebar.jsx`, and `Login.jsx`. Colors are
-   defined once in `tailwind.config.js` under `theme.extend.colors.brand`.
-2. **Demo data** — everything seeds from `src/data/mockData.js`. Replace it
-   with your own employees/departments before making screenshots for a
-   marketplace listing.
-3. **Connecting a real backend** — the `DataContext` and `AuthContext` are
-   the only two files that touch `localStorage`. Replace their internals with
-   `fetch`/API calls and the rest of the app doesn't need to change.
-4. **Reset demo data** — `useData()` exposes a `resetDemoData()` function if
-   you want to add a "Reset demo" button anywhere in the UI.
+The joining kit is drawn directly as a PDF; no other software is needed. Its
+wording was copied from `server/templates/Utkal-Joining-Kit-Template.docx`,
+which is kept for reference only.
 
-## Notes for reselling this template
+## How payroll works
 
-- This is a **frontend-only** template — there's no server, database, or real
-  authentication. Say so clearly in your listing; buyers expect this for
-  admin dashboard templates but it should never be a surprise.
-- Before publishing to a marketplace (ThemeForest, Gumroad, etc.), run
-  `npm run build` once yourself to confirm it builds clean, and include a
-  few screenshots of each page in both light and dark mode.
-- Consider adding a second color theme (a "swap the brand color" demo) —
-  buyers of dashboard templates often ask for this and it's a five-minute
-  change given the token setup in `tailwind.config.js`.
+1. An HQ admin sets each employee's monthly salary (Payroll > Salary setup).
+2. **Generate payslips** pays `monthly salary x paid days / days in the month`.
+   - Paid in full: present, weekly off, and leave marked in attendance that is
+     covered by an approved paid leave request. Half days count as half.
+   - Not paid: absent, unpaid or unapproved leave, and days nobody marked.
+3. HQ adds any bonus or deduction, then finalizes. Site HR sees a payslip only
+   once it is finalized. Marking it paid is a record; no money is sent.
+
+Policy penalties, overtime and leave balances are not calculated automatically.
+
+## Branding
+
+Colours are in `tailwind.config.js`, chart colours in `src/components/charts/`,
+and logos in `src/assets/`.
+
+## Before deploying
+
+The API address is fixed to `http://localhost:5000/api` in `src/api/axios.js`.
+
+In Settings, notification and company policy choices are saved in the browser only
+and have no effect yet.

@@ -1,9 +1,12 @@
 
 import { useEffect, useState } from "react";
+import PageHeader from "../components/ui/PageHeader";
+import Notice from "../components/ui/Notice";
+import Modal from "../components/ui/Modal";
 import api from "../api/axios";
 import { useAuth, ROLES } from "../context/AuthContext";
 
-const COMPANIES = ["UTKAL", "UCL", "TOPFRONT"];
+import { COMPANIES, companyName } from "../data/companies";
 
 export default function AdminManagement() {
   const { user } = useAuth();
@@ -212,19 +215,15 @@ export default function AdminManagement() {
   return (
     <div className="space-y-6">
       {/* Page Heading */}
-      <div>
-        <h1 className="text-2xl font-bold text-ink-900 dark:text-white">
-          Admin Management
-        </h1>
-        <p className="mt-1 text-sm text-ink-500 dark:text-ink-400">
-          Create and manage Headquarter Admin and Site HR accounts.
-        </p>
-      </div>
+      <PageHeader
+        title="Admin Management"
+        subtitle="Create and manage Headquarter Admin and Site HR accounts."
+      />
 
       {/* Create Account */}
-      <section className="card p-5">
+      <section className="card p-6">
         <div className="mb-5">
-          <h2 className="text-base font-semibold text-ink-900 dark:text-white">
+          <h2 className="card-title">
             Create New Account
           </h2>
           <p className="mt-1 text-xs text-ink-500 dark:text-ink-400">
@@ -278,7 +277,7 @@ export default function AdminManagement() {
                 <button
                   type="button"
                   onClick={() => setShowPassword((prev) => !prev)}
-                  className="absolute inset-y-0 right-3 flex items-center text-ink-400 hover:text-brand-600"
+                  className="absolute inset-y-0 right-3 flex items-center text-ink-400 hover:text-brand-600 dark:hover:text-brand-400"
                   aria-label={showPassword ? "Hide password" : "Show password"}
                 >
                   {showPassword ? "Hide" : "Show"}
@@ -315,8 +314,8 @@ export default function AdminManagement() {
                   >
                     <option value="">Select company</option>
                     {COMPANIES.map((company) => (
-                      <option key={company} value={company}>
-                        {company}
+                      <option key={company.code} value={company.code}>
+                        {company.name}
                       </option>
                     ))}
                   </select>
@@ -337,17 +336,9 @@ export default function AdminManagement() {
             )}
           </div>
 
-          {error && (
-            <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-900 dark:bg-red-950/30 dark:text-red-300">
-              {error}
-            </div>
-          )}
+          <Notice>{error}</Notice>
 
-          {success && (
-            <div className="rounded-lg border border-green-200 bg-green-50 px-4 py-3 text-sm text-green-700 dark:border-green-900 dark:bg-green-950/30 dark:text-green-300">
-              {success}
-            </div>
-          )}
+          <Notice type="success">{success}</Notice>
 
           <div className="flex justify-end">
             <button
@@ -365,7 +356,7 @@ export default function AdminManagement() {
       <section className="card overflow-hidden">
         <div className="flex items-center justify-between border-b border-ink-100 p-5 dark:border-ink-800">
           <div>
-            <h2 className="text-base font-semibold text-ink-900 dark:text-white">
+            <h2 className="card-title">
               Existing Accounts
             </h2>
             <p className="mt-1 text-xs text-ink-500 dark:text-ink-400">
@@ -394,8 +385,8 @@ export default function AdminManagement() {
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full min-w-[850px] text-left">
-              <thead className="bg-ink-50 text-xs uppercase text-ink-500 dark:bg-ink-900/60 dark:text-ink-400">
-                <tr>
+              <thead>
+                <tr className="table-head">
                   <th className="px-5 py-3 font-semibold">Name</th>
                   <th className="px-5 py-3 font-semibold">Email</th>
                   <th className="px-5 py-3 font-semibold">Role</th>
@@ -424,7 +415,7 @@ export default function AdminManagement() {
 
                     <td className="px-5 py-4 text-sm text-ink-500 dark:text-ink-300">
                       {admin.role === "HR"
-                        ? `${admin.assignedCompany || "-"} / ${admin.assignedSite || "-"}`
+                        ? `${companyName(admin.assignedCompany)} / ${admin.assignedSite || "-"}`
                         : "Headquarter"}
                     </td>
 
@@ -444,7 +435,7 @@ export default function AdminManagement() {
                       <button
                         type="button"
                         onClick={() => handleEditClick(admin)}
-                        className="rounded-lg border border-ink-200 px-3 py-1.5 text-xs font-semibold text-ink-700 transition hover:bg-ink-50 dark:border-ink-700 dark:text-ink-200 dark:hover:bg-ink-800"
+                        className="btn-outline !px-3 !py-1.5 !text-xs"
                       >
                         Edit
                       </button>
@@ -459,35 +450,12 @@ export default function AdminManagement() {
 
       {/* Edit Account Popup */}
       {editingAdmin && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
-          onClick={closeEditModal}
+        <Modal
+          open
+          onClose={closeEditModal}
+          title="Edit Account"
+          subtitle="Update account details or reset the password."
         >
-          <div
-            className="w-full max-w-lg rounded-2xl bg-white p-6 shadow-2xl dark:bg-ink-900"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="mb-6 flex items-start justify-between">
-              <div>
-                <h2 className="text-lg font-bold text-ink-900 dark:text-white">
-                  Edit Account
-                </h2>
-                <p className="mt-1 text-sm text-ink-500 dark:text-ink-400">
-                  Update account details or reset the password.
-                </p>
-              </div>
-
-              <button
-                type="button"
-                onClick={closeEditModal}
-                disabled={editSubmitting}
-                className="text-xl text-ink-400 hover:text-ink-700 dark:hover:text-white"
-                aria-label="Close"
-              >
-                ×
-              </button>
-            </div>
-
             <div className="mb-5 rounded-lg bg-ink-50 p-3 dark:bg-ink-800">
               <p className="text-xs text-ink-500 dark:text-ink-400">
                 Account email
@@ -498,7 +466,7 @@ export default function AdminManagement() {
               <p className="mt-1 text-xs text-ink-500 dark:text-ink-400">
                 {editingAdmin.role === "ADMIN"
                   ? "Headquarter HR"
-                  : `${editingAdmin.assignedCompany || ""} / ${editingAdmin.assignedSite || ""}`}
+                  : `${companyName(editingAdmin.assignedCompany)} / ${editingAdmin.assignedSite || ""}`}
               </p>
             </div>
 
@@ -540,7 +508,7 @@ export default function AdminManagement() {
                   <button
                     type="button"
                     onClick={() => setShowEditPassword((prev) => !prev)}
-                    className="absolute inset-y-0 right-3 text-xs font-medium text-brand-600"
+                    className="absolute inset-y-0 right-3 text-xs font-medium text-brand-600 dark:text-brand-400"
                   >
                     {showEditPassword ? "Hide" : "Show"}
                   </button>
@@ -550,17 +518,9 @@ export default function AdminManagement() {
                 </p>
               </div>
 
-              {editError && (
-                <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-900 dark:bg-red-950/30 dark:text-red-300">
-                  {editError}
-                </div>
-              )}
+              <Notice>{editError}</Notice>
 
-              {editSuccess && (
-                <div className="rounded-lg border border-green-200 bg-green-50 px-4 py-3 text-sm text-green-700 dark:border-green-900 dark:bg-green-950/30 dark:text-green-300">
-                  {editSuccess}
-                </div>
-              )}
+              <Notice type="success">{editSuccess}</Notice>
 
               <div className="flex justify-end gap-3 pt-2">
                 <button
@@ -581,8 +541,7 @@ export default function AdminManagement() {
                 </button>
               </div>
             </form>
-          </div>
-        </div>
+        </Modal>
       )}
     </div>
   );

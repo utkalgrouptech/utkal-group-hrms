@@ -1,5 +1,6 @@
 
 import mongoose from "mongoose";
+import { COMPANY_CODES } from "../config/companies.js";
 
 const attendanceEditHistorySchema = new mongoose.Schema(
   {
@@ -69,7 +70,7 @@ const attendanceSchema = new mongoose.Schema(
 
     company: {
       type: String,
-      enum: ["UTKAL", "UCL", "TOPFRONT"],
+      enum: COMPANY_CODES,
       required: true,
     },
 

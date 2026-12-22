@@ -1,5 +1,6 @@
 
 import mongoose from "mongoose";
+import { COMPANY_CODES } from "../config/companies.js";
 
 const adminSchema = new mongoose.Schema(
   {
@@ -32,7 +33,7 @@ const adminSchema = new mongoose.Schema(
     // Site assignment for Site HR accounts
     assignedCompany: {
       type: String,
-      enum: ["UTKAL", "UCL", "TOPFRONT", null],
+      enum: [...COMPANY_CODES, null],
       default: null,
     },
 

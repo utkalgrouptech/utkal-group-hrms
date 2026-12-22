@@ -1,5 +1,6 @@
 
 import mongoose from "mongoose";
+import { COMPANY_CODES } from "../config/companies.js";
 
 const { Schema } = mongoose;
 
@@ -7,7 +8,7 @@ const employeeCodeConfigSchema = new Schema(
   {
     company: {
       type: String,
-      enum: ["UTKAL", "UCL", "TOPFRONT"],
+      enum: COMPANY_CODES,
       required: true,
       unique: true,
     },

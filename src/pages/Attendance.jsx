@@ -1,6 +1,11 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import PageHeader from "../components/ui/PageHeader";
+import Notice from "../components/ui/Notice";
+import StatCard from "../components/ui/StatCard";
+import Badge from "../components/ui/Badge";
 import api from "../api/axios";
+import { companyName } from "../data/companies";
 
 const todayStr = () => {
   const date = new Date();
@@ -258,21 +263,15 @@ export default function Attendance() {
       );
 
   return (
-    <div className="space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-semibold text-ink-900 dark:text-white">
-            Attendance Management
-          </h1>
-          <p className="mt-1 text-sm text-ink-500 dark:text-ink-400">
-            Filter employees, select multiple employees and mark attendance.
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-3">
+    <div className="space-y-6">
+      <PageHeader
+        title="Attendance"
+        subtitle="Filter employees, select multiple employees and mark attendance."
+      >
           <input
             type="date"
-            className="input"
+            aria-label="Attendance date"
+            className="input !w-auto"
             value={selectedDate}
             onChange={(e) => setSelectedDate(e.target.value)}
           />
@@ -285,47 +284,19 @@ export default function Attendance() {
           >
             Refresh
           </button>
-        </div>
-      </div>
+      </PageHeader>
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-        <div className="card p-5">
-          <p className="text-sm text-ink-500 dark:text-ink-400">
-            Total Employees
-          </p>
-          <p className="mt-2 text-3xl font-semibold text-ink-900 dark:text-white">
-            {employees.length}
-          </p>
-        </div>
-
-        <div className="card p-5">
-          <p className="text-sm text-ink-500 dark:text-ink-400">
-            Attendance Marked
-          </p>
-          <p className="mt-2 text-3xl font-semibold text-ink-900 dark:text-white">
-            {attendance.length}
-          </p>
-        </div>
-
-        <div className="card p-5">
-          <p className="text-sm text-ink-500 dark:text-ink-400">
-            Pending Attendance
-          </p>
-          <p className="mt-2 text-3xl font-semibold text-ink-900 dark:text-white">
-            {pendingCount}
-          </p>
-        </div>
+        <StatCard label="Total Employees" value={employees.length} icon="users" />
+        <StatCard label="Attendance Marked" value={attendance.length} icon="check" accent="green" />
+        <StatCard label="Pending Attendance" value={pendingCount} icon="clock" accent="orange" />
       </div>
 
-      {error && (
-        <div className="rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700">
-          {error}
-        </div>
-      )}
+      <Notice>{error}</Notice>
 
       {result && (
-        <div className="rounded-lg border border-green-200 bg-green-50 p-4 text-sm text-green-800">
-          **Attendance submission response**
+        <Notice type="success">
+          <p className="font-semibold">Attendance submission response</p>
           <div className="mt-2 flex flex-wrap gap-5">
             <span>Submitted: {result.totalSubmitted ?? 0}</span>
             <span>Created: {result.createdCount ?? 0}</span>
@@ -341,13 +312,13 @@ export default function Attendance() {
               ))}
             </div>
           )}
-        </div>
+        </Notice>
       )}
 
       <div className="card p-5">
   <div className="flex flex-wrap items-center justify-between gap-4">
     <div>
-      <h2 className="font-semibold text-ink-900 dark:text-white">
+      <h2 className="card-title">
         Attendance Status Filter
       </h2>
       <p className="mt-1 text-sm text-ink-500 dark:text-ink-400">
@@ -386,7 +357,7 @@ export default function Attendance() {
       <div className="card overflow-hidden">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-ink-100 p-5 dark:border-ink-800">
           <div>
-            <h2 className="font-semibold text-ink-900 dark:text-white">
+            <h2 className="card-title">
               Daily Employee Attendance
             </h2>
             <p className="mt-1 text-sm text-ink-500 dark:text-ink-400">
@@ -455,7 +426,7 @@ export default function Attendance() {
             <div className="overflow-x-auto">
               <table className="w-full min-w-[1100px] text-sm">
                 <thead>
-                  <tr className="border-b border-ink-100 bg-ink-50 text-left text-xs text-ink-500 dark:border-ink-800 dark:bg-ink-900/40">
+                  <tr className="table-head">
                     <th className="p-4 font-medium">Select</th>
                     <th className="p-4 font-medium">Employee</th>
                     <th className="p-4 font-medium">Company / Site</th>
@@ -475,7 +446,7 @@ export default function Attendance() {
                     return (
                       <tr
                         key={id}
-                        className="border-b border-ink-50 last:border-0 dark:border-ink-800/60"
+                        className="table-row"
                       >
                         <td className="p-4">
                           <input
@@ -497,7 +468,7 @@ export default function Attendance() {
 
                         <td className="p-4">
                           <p className="text-ink-800 dark:text-ink-200">
-                            {employee.employmentDetails?.company || "—"}
+                            {companyName(employee.employmentDetails?.company)}
                           </p>
                           <p className="mt-1 text-xs text-ink-500">
                             {employee.employmentDetails?.clientSite || "—"}
@@ -506,9 +477,7 @@ export default function Attendance() {
 
                         <td className="p-4">
                           {existing ? (
-                            <span className="inline-flex rounded-full bg-green-50 px-3 py-1 text-xs font-medium text-green-700">
-                              {statusLabel(existing.status)}
-                            </span>
+                            <Badge status={statusLabel(existing.status)} />
                           ) : (
                             <select
                               className="input min-w-[145px]"

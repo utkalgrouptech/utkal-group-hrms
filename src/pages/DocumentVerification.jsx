@@ -1,10 +1,18 @@
 
 import { useCallback, useEffect, useState } from "react";
+import PageHeader from "../components/ui/PageHeader";
+import Notice from "../components/ui/Notice";
+import StatCard from "../components/ui/StatCard";
 import api from "../api/axios";
+import { companyName } from "../data/companies";
+import {
+  REQUIRED_EMPLOYEE_DOCUMENTS,
+  getMissingRequiredDocuments,
+} from "../../server/src/config/requiredDocuments.js";
 import { useAuth, ROLES } from "../context/AuthContext";
 
 const STATUS_STYLES = {
-  SUBMITTED: "bg-blue-50 text-blue-700 dark:bg-blue-950 dark:text-blue-300",
+  SUBMITTED: "bg-brand-50 text-brand-700 dark:bg-brand-950 dark:text-brand-300",
   UNDER_VERIFICATION:
     "bg-amber-50 text-amber-700 dark:bg-amber-950 dark:text-amber-300",
   CORRECTION_REQUIRED:
@@ -16,7 +24,7 @@ const STATUS_STYLES = {
   REJECTED:
     "bg-red-50 text-red-700 dark:bg-red-950 dark:text-red-300",
   UPLOADED:
-    "bg-blue-50 text-blue-700 dark:bg-blue-950 dark:text-blue-300",
+    "bg-brand-50 text-brand-700 dark:bg-brand-950 dark:text-brand-300",
 };
 
 const formatStatus = (status) =>
@@ -41,7 +49,7 @@ function StatusBadge({ status }) {
     <span
       className={`inline-flex rounded-full px-2.5 py-1 text-[11px] font-semibold ${
         STATUS_STYLES[status] ||
-        "bg-slate-100 text-slate-600 dark:bg-ink-800 dark:text-ink-300"
+        "bg-ink-100 text-ink-600 dark:bg-ink-800 dark:text-ink-300"
       }`}
     >
       {formatStatus(status)}
@@ -266,11 +274,16 @@ export default function DocumentVerification() {
     );
   };
 
-  // Approval is allowed only after all 9 required documents are VERIFIED.
+  // Approval is allowed only after every required document is VERIFIED.
   // SUPER_ADMIN may approve incomplete documents only with an exception reason.
-  const allRequiredDocumentsVerified =
-    documents.length === 9 &&
-    documents.every((document) => document.status === "VERIFIED");
+  // Rejected copies that were replaced, and optional documents, do not block it.
+  const requiredCount = REQUIRED_EMPLOYEE_DOCUMENTS.length;
+  const unverifiedDocuments = getMissingRequiredDocuments(
+    { uploadedDocuments: documents },
+    ["VERIFIED"]
+  );
+  const verifiedCount = requiredCount - unverifiedDocuments.length;
+  const allRequiredDocumentsVerified = unverifiedDocuments.length === 0;
 
   const handleApprove = async () => {
     if (!selectedEmployee?._id) return;
@@ -279,7 +292,7 @@ export default function DocumentVerification() {
     let exceptionReason = "";
 
     if (!allRequiredDocumentsVerified && !isSuperAdmin) {
-      setError("All 9 required documents must be verified before approval.");
+      setError(`Verify these documents before approval: ${unverifiedDocuments.join(", ")}.`);
       return;
     }
 
@@ -407,7 +420,7 @@ export default function DocumentVerification() {
     const employeeCode = employee.employeeId || "";
 
     const company =
-      employee.employmentDetails?.company || "";
+      companyName(employee.employmentDetails?.company);
 
     const site =
       employee.employmentDetails?.clientSite || "";
@@ -447,7 +460,7 @@ export default function DocumentVerification() {
   if (!isAuthorized) {
     return (
       <div className="card p-8 text-center">
-        <h2 className="text-lg font-semibold text-red-600">
+        <h2 className="text-lg font-semibold text-red-600 dark:text-red-400">
           Access Denied
         </h2>
 
@@ -475,89 +488,39 @@ export default function DocumentVerification() {
   return (
     <div className="space-y-6">
       {/* Header */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="font-display text-2xl font-semibold text-ink-900 dark:text-white">
-            Document Verification
-          </h1>
-
-          <p className="mt-1 text-sm text-ink-500 dark:text-ink-400">
-            Review employee joining documents and verify applications.
-          </p>
-        </div>
-
+      <PageHeader
+        title="Document Verification"
+        subtitle="Review employee joining documents and verify applications."
+      >
         <button
           type="button"
           onClick={refreshCurrentEmployee}
           disabled={actionLoading || documentsLoading}
-          className="rounded-lg border border-ink-200 bg-white px-4 py-2 text-sm font-medium text-ink-700 hover:bg-ink-50 disabled:opacity-50 dark:border-ink-700 dark:bg-ink-900 dark:text-ink-200"
+          className="btn-outline"
         >
           Refresh
         </button>
-      </div>
+      </PageHeader>
 
       {/* Statistics */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <div className="card p-5">
-          <p className="text-sm text-ink-500 dark:text-ink-400">
-            Submitted Applications
-          </p>
-
-          <p className="mt-2 text-3xl font-semibold text-blue-600">
-            {pendingCount}
-          </p>
-        </div>
-
-        <div className="card p-5">
-          <p className="text-sm text-ink-500 dark:text-ink-400">
-            Under Verification
-          </p>
-
-          <p className="mt-2 text-3xl font-semibold text-amber-600">
-            {verificationCount}
-          </p>
-        </div>
-
-        <div className="card p-5">
-          <p className="text-sm text-ink-500 dark:text-ink-400">
-            Correction Required
-          </p>
-
-          <p className="mt-2 text-3xl font-semibold text-red-600">
-            {correctionCount}
-          </p>
-        </div>
-
-        <div className="card p-5">
-          <p className="text-sm text-ink-500 dark:text-ink-400">
-            Approved Employees
-          </p>
-
-          <p className="mt-2 text-3xl font-semibold text-green-600">
-            {approvedCount}
-          </p>
-        </div>
+        <StatCard label="Submitted Applications" value={pendingCount} icon="send" />
+        <StatCard label="Under Verification" value={verificationCount} icon="clipboard-check" accent="orange" />
+        <StatCard label="Correction Required" value={correctionCount} icon="alert" accent="red" />
+        <StatCard label="Approved Employees" value={approvedCount} icon="check" accent="green" />
       </div>
 
       {/* Messages */}
-      {error && (
-        <div className="rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700 dark:border-red-900 dark:bg-red-950/30 dark:text-red-300">
-          {error}
-        </div>
-      )}
+      <Notice>{error}</Notice>
 
-      {success && (
-        <div className="rounded-lg border border-green-200 bg-green-50 p-4 text-sm text-green-700 dark:border-green-900 dark:bg-green-950/30 dark:text-green-300">
-          {success}
-        </div>
-      )}
+      <Notice type="success">{success}</Notice>
 
       {/* Main Content */}
       <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
         {/* Employee List */}
         <div className="card overflow-hidden xl:col-span-5">
           <div className="border-b border-ink-100 p-4 dark:border-ink-800">
-            <h2 className="font-semibold text-ink-900 dark:text-white">
+            <h2 className="card-title">
               Employee Applications
             </h2>
 
@@ -570,13 +533,13 @@ export default function DocumentVerification() {
               value={search}
               onChange={(event) => setSearch(event.target.value)}
               placeholder="Search employee, code, company or site..."
-              className="mt-4 w-full rounded-lg border border-ink-200 bg-white px-3 py-2 text-sm text-ink-800 outline-none focus:border-brand-500 dark:border-ink-700 dark:bg-ink-900 dark:text-white"
+              className="input mt-4"
             />
 
             <select
               value={statusFilter}
               onChange={(event) => setStatusFilter(event.target.value)}
-              className="mt-3 w-full rounded-lg border border-ink-200 bg-white px-3 py-2 text-sm text-ink-700 outline-none dark:border-ink-700 dark:bg-ink-900 dark:text-white"
+              className="input mt-3"
             >
               <option value="ALL">All Applications</option>
               <option value="SUBMITTED">Submitted</option>
@@ -613,7 +576,7 @@ export default function DocumentVerification() {
                     onClick={() => selectEmployee(employee)}
                     className={`w-full p-4 text-left transition hover:bg-ink-50 dark:hover:bg-ink-800/60 ${
                       active
-                        ? "bg-brand-50 dark:bg-brand-950/40"
+                        ? "bg-brand-50 shadow-[inset_4px_0_0_#F57D20] dark:bg-ink-800"
                         : ""
                     }`}
                   >
@@ -634,7 +597,7 @@ export default function DocumentVerification() {
 
                     <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-xs text-ink-500 dark:text-ink-400">
                       <span>
-                        {employee.employmentDetails?.company || "—"}
+                        {companyName(employee.employmentDetails?.company)}
                       </span>
 
                       <span>
@@ -652,7 +615,7 @@ export default function DocumentVerification() {
         <div className="card min-w-0 p-5 xl:col-span-7">
           {!selectedEmployee ? (
             <div className="flex min-h-[350px] flex-col items-center justify-center text-center">
-              <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-brand-50 text-brand-600 dark:bg-brand-950 dark:text-brand-300">
+              <div className="flex h-14 w-14 items-center justify-center rounded-full bg-brand-gradient text-white">
                 <svg
                   width="28"
                   height="28"
@@ -692,7 +655,7 @@ export default function DocumentVerification() {
                   </p>
 
                   <p className="mt-2 text-xs text-ink-500 dark:text-ink-400">
-                    {selectedEmployee.employmentDetails?.company || "—"}
+                    {companyName(selectedEmployee.employmentDetails?.company)}
                     {" · "}
                     {selectedEmployee.employmentDetails?.clientSite || "—"}
                   </p>
@@ -703,12 +666,12 @@ export default function DocumentVerification() {
 
               {/* Start Verification */}
               {selectedEmployee.status === "SUBMITTED" && (
-                <div className="rounded-lg border border-blue-200 bg-blue-50 p-4 dark:border-blue-900 dark:bg-blue-950/30">
-                  <p className="text-sm font-medium text-blue-800 dark:text-blue-300">
+                <div className="rounded-lg border border-brand-200 bg-brand-50 p-4 dark:border-brand-900 dark:bg-brand-950/30">
+                  <p className="text-sm font-medium text-brand-800 dark:text-brand-300">
                     This application is waiting for HQ verification.
                   </p>
 
-                  <p className="mt-1 text-xs text-blue-700 dark:text-blue-400">
+                  <p className="mt-1 text-xs text-brand-700 dark:text-brand-400">
                     Start verification before reviewing individual documents.
                   </p>
 
@@ -716,7 +679,7 @@ export default function DocumentVerification() {
                     type="button"
                     onClick={startVerification}
                     disabled={actionLoading}
-                    className="mt-3 rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
+                    className="mt-3 rounded-lg bg-brand-600 dark:bg-brand-500 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-700 disabled:opacity-50"
                   >
                     {actionLoading
                       ? "Please wait..."
@@ -741,7 +704,7 @@ export default function DocumentVerification() {
               {/* Documents */}
               <div>
                 <div className="mb-3 flex items-center justify-between gap-2">
-                  <h3 className="font-semibold text-ink-900 dark:text-white">
+                  <h3 className="card-title">
                     Uploaded Documents
                   </h3>
 
@@ -795,7 +758,7 @@ export default function DocumentVerification() {
                           <button
                             type="button"
                             onClick={() => openDocument(document, false)}
-                            className="rounded-lg border border-ink-200 px-3 py-2 text-xs font-semibold text-ink-700 hover:bg-ink-50 dark:border-ink-700 dark:text-ink-200 dark:hover:bg-ink-800"
+                            className="btn-outline !px-3 !text-xs"
                           >
                             Preview
                           </button>
@@ -803,7 +766,7 @@ export default function DocumentVerification() {
                           <button
                             type="button"
                             onClick={() => openDocument(document, true)}
-                            className="rounded-lg border border-ink-200 px-3 py-2 text-xs font-semibold text-ink-700 hover:bg-ink-50 dark:border-ink-700 dark:text-ink-200 dark:hover:bg-ink-800"
+                            className="btn-outline !px-3 !text-xs"
                           >
                             Download
                           </button>
@@ -821,7 +784,7 @@ export default function DocumentVerification() {
                                     )
                                   }
                                   disabled={actionLoading}
-                                  className="rounded-lg bg-green-600 px-3 py-2 text-xs font-semibold text-white hover:bg-green-700 disabled:opacity-50"
+                                  className="btn bg-green-700 !px-3 !text-xs text-white hover:bg-green-800"
                                 >
                                   Verify
                                 </button>
@@ -834,7 +797,7 @@ export default function DocumentVerification() {
                                     setError("");
                                   }}
                                   disabled={actionLoading}
-                                  className="rounded-lg bg-red-600 px-3 py-2 text-xs font-semibold text-white hover:bg-red-700 disabled:opacity-50"
+                                  className="btn-danger !px-3 !text-xs"
                                 >
                                   Reject
                                 </button>
@@ -867,7 +830,7 @@ export default function DocumentVerification() {
                                   actionLoading ||
                                   !rejectionRemarks.trim()
                                 }
-                                className="rounded-lg bg-red-600 px-4 py-2 text-xs font-semibold text-white hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-50"
+                                className="btn-danger !px-4 !text-xs"
                               >
                                 {actionLoading
                                   ? "Submitting..."
@@ -881,7 +844,7 @@ export default function DocumentVerification() {
                                   setRejectionRemarks("");
                                 }}
                                 disabled={actionLoading}
-                                className="rounded-lg border border-ink-200 px-4 py-2 text-xs font-semibold text-ink-600 hover:bg-white dark:border-ink-700 dark:text-ink-300 dark:hover:bg-ink-800"
+                                className="btn-outline !text-xs"
                               >
                                 Cancel
                               </button>
@@ -902,10 +865,10 @@ export default function DocumentVerification() {
 
                   <p className="mt-1 text-xs text-green-700 dark:text-green-400">
                     {allRequiredDocumentsVerified
-                      ? "All 9 required documents are verified. This employee is ready for approval."
+                      ? `All ${requiredCount} required documents are verified. This employee is ready for approval.`
                       : user?.role === ROLES.SUPER_ADMIN
-                        ? `Currently ${documents.filter((document) => document.status === "VERIFIED").length} of 9 documents are verified. SUPER_ADMIN can proceed only by entering an exception reason.`
-                        : `Currently ${documents.filter((document) => document.status === "VERIFIED").length} of 9 documents are verified. Verify all 9 required documents before approval.`}
+                        ? `Currently ${verifiedCount} of ${requiredCount} required documents are verified. SUPER_ADMIN can proceed only by entering an exception reason.`
+                        : `Currently ${verifiedCount} of ${requiredCount} required documents are verified. Still to verify: ${unverifiedDocuments.join(", ")}.`}
                   </p>
 
                   {(allRequiredDocumentsVerified || user?.role === ROLES.SUPER_ADMIN) && (

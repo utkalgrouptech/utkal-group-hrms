@@ -1,4 +1,7 @@
 
+import PageHeader from "../components/ui/PageHeader";
+import Notice from "../components/ui/Notice";
+import { COMPANIES, companyName } from "../data/companies";
 import { useEffect, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import api from "../api/axios";
@@ -48,7 +51,24 @@ const RELATIONSHIPS = [
   "Brother", "Sister", "Guardian", "Other",
 ];
 const YES_NO = ["Yes", "No"];
-const ID_TYPES = ["Aadhaar Card", "PAN Card", "Passport", "Driving License"];
+const ID_TYPES = ["PAN Card", "Passport", "Driving License"];
+const ID_FIELDS = [
+  { key: "idNumber", label: "ID No." },
+  { key: "dateOfIssue", label: "Date of Issue", type: "date" },
+  { key: "validUpto", label: "Valid Upto", type: "date" },
+  { key: "placeOfIssue", label: "Place of Issue" },
+  { key: "countryOfIssue", label: "Country of Issue" },
+];
+const ASSET_PRODUCTS = [
+  "ID Card",
+  "Paint",
+  "Shirt",
+  "Safety Shoe",
+  "Safety Helmet",
+  "Safety Goggles",
+  "Safety Mask",
+  "",
+];
 
 
 const REQUIRED_DOCUMENT_NAMES = [
@@ -76,21 +96,21 @@ const DOCUMENT_NAMES = [
 const CHECKLIST = [
   ["joiningForm", "Joining Form"],
   ["employeeDetailsServiceRecord", "Employee Details & Service Record"],
-  ["termsAndConditionAcceptance", "Terms & Conditions Acceptance"],
+  ["termsAndConditionAcceptance", "Terms & Condition Acceptance"],
   ["annexure1", "Annexure-1"],
-  ["penaltiesAndPunishmentAcceptance", "Penalties & Punishment Policy"],
+  ["penaltiesAndPunishmentAcceptance", "Penalties & Punishment Policy Acceptance"],
   ["ppeAndUniformAcceptance", "PPE & Uniform Acceptance"],
   ["acceptanceOfPolicies", "Acceptance of Policies"],
   ["exitForm", "Exit Form"],
   ["employeeDocuments", "Employee Documents"],
   ["aadhaarCardCopy", "Aadhaar Card Copy"],
   ["panCardCopy", "PAN Card Copy"],
-  ["passportPhotographs", "Passport Size Photographs"],
+  ["passportPhotographs", "Passport Size Photographs - 4"],
   ["bankDetailProof", "Bank Detail Proof"],
   ["educationCertificateCopy", "Education Certificate"],
   ["medicalFitnessCertificate", "Medical Fitness Certificate"],
   ["policeVerification", "Police Verification"],
-  ["selfDeclaration", "Self Declaration Form"],
+  ["selfDeclaration", "Self Declaration Form (Hand Written)"],
   ["offerLetterAcceptanceCopy", "Offer Letter Acceptance"],
   ["inductionRegistrationFeeStructure", "Induction / Registration Fee Structure"],
   ["salaryBreakupSheet", "Salary Breakup Sheet"],
@@ -151,7 +171,7 @@ const initialForm = {
     offerLetterDate: "",
     offerLetterAcceptance: false,
   },
-  joiningChecklist: {},
+  joiningChecklist: Object.fromEntries(CHECKLIST.map(([key]) => [key, null])),
   policyAcceptance: {
     termsAndConditions: false,
     leavePolicy: false,
@@ -159,6 +179,7 @@ const initialForm = {
     penaltiesAndPunishmentPolicy: false,
     acceptanceDate: "",
     employeeSignature: "",
+    penaltiesEmployeeId: "",
   },
   assetsIssued: [],
   assetDeclaration: {
@@ -174,14 +195,16 @@ const initialForm = {
     noAlcoholOrDrugs: false,
     declarationDate: "",
     signature: "",
+    parentName: "",
+    age: "",
+    residentialAddress: "",
   },
 };
 
-const inputClass =
-  "w-full rounded-lg border border-slate-200 bg-white px-3.5 py-3 text-sm text-slate-800 placeholder:text-slate-400 outline-none transition-all duration-200 hover:border-slate-300 focus:border-blue-500 focus:ring-4 focus:ring-blue-500/10 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-500";
+const inputClass = "input !px-3.5 !py-2.5";
 
 const labelClass =
-  "mb-2 block text-[13px] font-semibold tracking-wide text-slate-700";
+  "mb-1.5 block text-[13px] font-medium text-ink-600 dark:text-ink-300";
 
 function mergeWithDefaults(defaults, saved) {
   if (Array.isArray(defaults)) {
@@ -224,19 +247,17 @@ function normalizeDates(value) {
 
 function Section({ number, title, children }) {
   return (
-    <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm transition-shadow duration-200 hover:shadow-md">
-      <div className="flex items-center gap-3 border-b border-slate-100 bg-gradient-to-r from-slate-50 to-white px-6 py-5">
+    <section className="card overflow-hidden">
+      <div className="flex items-center gap-4 border-b border-ink-100 bg-brand-50 px-6 py-4 dark:border-ink-800 dark:bg-ink-800/60">
         {number && (
-          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-blue-600 text-sm font-bold text-white shadow-sm">
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-brand-600 bg-brand-gradient font-display text-sm font-bold text-white">
             {number}
           </div>
         )}
 
         <div>
-          <h2 className="text-base font-bold tracking-tight text-slate-900">
-            {title}
-          </h2>
-          <p className="mt-0.5 text-xs text-slate-500">
+          <h2 className="card-title">{title}</h2>
+          <p className="mt-0.5 text-xs text-ink-500 dark:text-ink-300">
             Please provide accurate information
           </p>
         </div>
@@ -262,7 +283,7 @@ function Field({
     <div>
       <label className={labelClass}>
         {label}
-        {required && <span className="ml-1 text-red-500">*</span>}
+        {required && <span className="ml-1 text-red-600 dark:text-red-400">*</span>}
       </label>
       <input
         type={type}
@@ -298,8 +319,8 @@ function SelectField({
           {placeholder || `Choose ${label.toLowerCase()}`}
         </option>
         {options.map((option) => (
-          <option key={option} value={option}>
-            {option}
+          <option key={option.value ?? option} value={option.value ?? option}>
+            {option.label ?? option}
           </option>
         ))}
       </select>
@@ -323,15 +344,15 @@ function TextArea({ label, value, onChange, rows = 3 }) {
 
 function CheckField({ label, checked, onChange }) {
   return (
-    <label className="group flex cursor-pointer items-start gap-3 rounded-xl border border-slate-200 bg-white p-4 transition-all hover:border-blue-300 hover:bg-blue-50/30">
+    <label className="group flex cursor-pointer items-start gap-3 rounded-xl border border-ink-200 dark:border-ink-700 bg-white dark:bg-ink-900 p-4 transition-all hover:border-brand-300 hover:bg-brand-50/30">
       <input
         type="checkbox"
         checked={Boolean(checked)}
         onChange={(event) => onChange(event.target.checked)}
-        className="mt-0.5 h-4 w-4 cursor-pointer rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+        className="mt-0.5 h-4 w-4 cursor-pointer rounded border-ink-200 dark:border-ink-700 text-brand-600 focus:ring-brand-500 dark:text-brand-300"
       />
 
-      <span className="text-sm leading-6 text-slate-700 group-hover:text-slate-900">
+      <span className="text-sm leading-6 text-ink-700 dark:text-ink-200 group-hover:text-ink-900 dark:group-hover:text-white">
         {label}
       </span>
     </label>
@@ -349,18 +370,18 @@ function RepeatableSection({
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h3 className="font-medium text-slate-800">{title}</h3>
+        <h3 className="font-medium text-ink-800 dark:text-ink-100">{title}</h3>
         <button
           type="button"
           onClick={onAdd}
-         className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-700"
+         className="btn-primary !px-4 !py-2.5"
         >
           + Add {title}
         </button>
       </div>
 
       {items.length === 0 && (
-        <p className="rounded-lg bg-slate-50 p-4 text-sm text-slate-500">
+        <p className="rounded-lg bg-ink-50 dark:bg-ink-800/50 p-4 text-sm text-ink-500 dark:text-ink-300">
           Nothing added yet. Use “Add {title}” if this section applies.
         </p>
       )}
@@ -368,16 +389,16 @@ function RepeatableSection({
       {items.map((item, index) => (
         <div
           key={index}
-          className="space-y-5 rounded-xl border border-slate-200 bg-slate-50/50 p-5"
+          className="space-y-5 rounded-xl border border-ink-200 dark:border-ink-700 bg-ink-50/50 dark:bg-ink-800/30 p-5"
         >
           <div className="flex items-center justify-between">
-            <h4 className="text-sm font-semibold text-slate-700">
+            <h4 className="text-sm font-semibold text-ink-700 dark:text-ink-200">
               {title} #{index + 1}
             </h4>
             <button
               type="button"
               onClick={() => onRemove(index)}
-              className="text-sm font-medium text-red-600 hover:text-red-700"
+              className="text-sm font-medium text-red-600 hover:text-red-700 dark:text-red-400"
             >
               Remove
             </button>
@@ -438,9 +459,6 @@ export default function EmployeeApplication() {
   const [signaturePreviewUrl, setSignaturePreviewUrl] = useState("");
 
 
-const [assetEmployeeCode, setAssetEmployeeCode] = useState("");
-const [penaltiesParentName, setPenaltiesParentName] = useState("");
-const [penaltiesEmployeeId, setPenaltiesEmployeeId] = useState("");
   const [isPrintMode, setIsPrintMode] = useState(false);
 
 const [localSignaturePreviewUrl, setLocalSignaturePreviewUrl] =
@@ -468,6 +486,7 @@ const employeeSignaturePreviewUrl =
 
 
   const [company, setCompany] = useState(user?.assignedCompany || "");
+  const [correctionRemarks, setCorrectionRemarks] = useState("");
   const [site, setSite] = useState(user?.assignedSite || "");
 
   const updateSection = (section, field, value) => {
@@ -491,6 +510,25 @@ const employeeSignaturePreviewUrl =
         },
       },
     }));
+  };
+
+  const updateIdentity = (documentType, field, value) => {
+    setForm((previous) => {
+      const documents = previous.otherDetails.identityDocuments;
+      const exists = documents.some((doc) => doc.documentType === documentType);
+
+      return {
+        ...previous,
+        otherDetails: {
+          ...previous.otherDetails,
+          identityDocuments: exists
+            ? documents.map((doc) =>
+                doc.documentType === documentType ? { ...doc, [field]: value } : doc
+              )
+            : [...documents, { documentType, [field]: value }],
+        },
+      };
+    });
   };
 
   const updateArray = (section, index, field, value) => {
@@ -586,10 +624,24 @@ const employeeSignaturePreviewUrl =
         }
 
         setEmployeeId(employee._id);
-
-        setForm(
-          normalizeDates(mergeWithDefaults(initialForm, employee))
+        setCorrectionRemarks(
+          employee.status === "CORRECTION_REQUIRED"
+            ? employee.correctionRemarks || "Please check the application."
+            : ""
         );
+
+        const saved = normalizeDates(mergeWithDefaults(initialForm, employee));
+
+        setForm({
+          ...saved,
+          // Stored as true/false, but the form shows Yes/No.
+          languagesKnown: saved.languagesKnown.map((language) => ({
+            ...language,
+            speak: language.speak ? "Yes" : "No",
+            read: language.read ? "Yes" : "No",
+            write: language.write ? "Yes" : "No",
+          })),
+        });
 
         setCompany(
           employee.employmentDetails?.company ||
@@ -647,6 +699,12 @@ const getEmployeePayload = () => ({
     read: language.read === "Yes" || language.read === true,
     write: language.write === "Yes" || language.write === true,
   })),
+
+  // Every listed product is saved, including rows nobody has typed in yet.
+  assetsIssued: ASSET_PRODUCTS.map((product, index) => ({
+    product,
+    ...(form.assetsIssued[index] || {}),
+  })).filter((asset) => Object.values(asset).some(Boolean)),
 
   employmentDetails: {
     ...form.employmentDetails,
@@ -734,7 +792,7 @@ const getEmployeePayload = () => ({
       return;
     }
 
-    if (!["UTKAL", "UCL", "TOPFRONT"].includes(company)) {
+    if (!COMPANIES.some((item) => item.code === company)) {
       setMessage("Please choose a company.");
       return;
     }
@@ -756,7 +814,9 @@ const getEmployeePayload = () => ({
       await uploadSelectedDocuments(employee._id);
 
       setMessage(
-        "Employee application and selected documents saved successfully as Draft."
+        editEmployeeId
+          ? "Changes saved."
+          : "Employee application and selected documents saved successfully as Draft."
       );
     } catch (error) {
       setMessage(
@@ -1030,8 +1090,8 @@ const handleSubmit = async () => {
     return (
       <div className="flex min-h-[60vh] items-center justify-center">
         <div className="text-center">
-          <div className="mx-auto mb-3 h-9 w-9 animate-spin rounded-full border-4 border-blue-100 border-t-blue-600" />
-          <p className="text-sm font-medium text-slate-600">
+          <div className="mx-auto mb-3 h-9 w-9 animate-spin rounded-full border-4 border-brand-100 border-t-brand-600 dark:border-ink-700" />
+          <p className="text-sm font-medium text-ink-600 dark:text-ink-300">
             Loading employee application...
           </p>
         </div>
@@ -1039,36 +1099,74 @@ const handleSubmit = async () => {
     );
   }
 
-  return (
-    <div className="mx-auto max-w-6xl space-y-6 pb-28">
-      <header className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <p className="text-xs font-semibold uppercase tracking-widest text-blue-600">
-            Utkal Group HRMS
-          </p>
-          <h1 className="mt-1 text-2xl font-bold text-slate-900">
-            Employee Joining Form
-          </h1>
-          <p className="mt-1 text-sm text-slate-500">
-            Employee Master Details Cum Service Record
-          </p>
-        </div>
-
+  // Never show a blank form here: saving it would create a second employee.
+  if (editEmployeeId && !employeeId) {
+    return (
+      <div className="mx-auto max-w-6xl space-y-6">
+        <PageHeader title="Edit Employee Details" />
+        <Notice>{message}</Notice>
         <button
           type="button"
           onClick={() => navigate("/employees")}
-          className="rounded-lg border border-slate-300 px-4 py-2 text-sm hover:bg-slate-50"
+          className="btn-outline"
         >
           Back to Employees
         </button>
-      </header>
+      </div>
+    );
+  }
+
+  return (
+    <div className="mx-auto max-w-6xl space-y-6 pb-28">
+      <PageHeader
+        title={editEmployeeId ? "Edit Employee Details" : "Employee Joining Form"}
+        subtitle={
+          (editEmployeeId && form.personalDetails.name) ||
+          "Employee Master Details Cum Service Record"
+        }
+      >
+        <button
+          type="button"
+          onClick={() => navigate("/employees")}
+          className="btn-outline"
+        >
+          Back to Employees
+        </button>
+      </PageHeader>
 
       {message && (
         <div
           role="status"
-          className="rounded-lg border border-blue-200 bg-blue-50 p-4 text-sm text-blue-800"
+          className="rounded-lg border border-brand-200 bg-brand-50 p-4 text-sm text-brand-800 dark:border-ink-700 dark:bg-ink-800 dark:text-ink-100"
         >
           {message}
+        </div>
+      )}
+
+      {correctionRemarks && (
+        <div
+          role="note"
+          className="rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-200"
+        >
+          <strong>Correction needed:</strong> {correctionRemarks}
+          <ul className="mt-2 list-disc pl-5">
+            {uploadedDocuments
+              .filter(
+                (doc) =>
+                  doc.status === "REJECTED" &&
+                  !uploadedDocuments.some(
+                    (other) =>
+                      other.documentName === doc.documentName &&
+                      ["UPLOADED", "VERIFIED"].includes(other.status)
+                  )
+              )
+              .map((doc) => (
+                <li key={doc._id}>
+                  {doc.documentName}: {doc.remarks || "rejected"} — please
+                  upload it again.
+                </li>
+              ))}
+          </ul>
         </div>
       )}
 
@@ -1078,7 +1176,7 @@ const handleSubmit = async () => {
             label="Company"
             value={company}
             onChange={setCompany}
-            options={["UTKAL", "UCL", "TOPFRONT"]}
+            options={COMPANIES.map(({ code, name }) => ({ value: code, label: name }))}
             disabled={isSiteHR}
           />
 
@@ -1130,13 +1228,13 @@ const handleSubmit = async () => {
         </div>
 
         {isSiteHR && (
-          <p className="text-xs text-slate-500">
+          <p className="text-xs text-ink-500 dark:text-ink-300">
             Your company and site are set by your administrator.
           </p>
         )}
 
         {isAdmin && (
-          <p className="text-xs text-slate-500">
+          <p className="text-xs text-ink-500 dark:text-ink-300">
             Choose the company and client site where this employee will work.
           </p>
         )}
@@ -1263,7 +1361,7 @@ const handleSubmit = async () => {
           />
         </div>
 
-        <div className="border-t border-slate-100 pt-5">
+        <div className="border-t border-ink-100 dark:border-ink-800 pt-5">
           <h3 className="mb-4 font-semibold">
             Emergency Contact / Next of Kin
           </h3>
@@ -1308,9 +1406,9 @@ const handleSubmit = async () => {
         {["present", "permanent"].map((type) => (
           <div
             key={type}
-            className="space-y-4 rounded-xl border border-slate-200 p-4"
+            className="space-y-4 rounded-xl border border-ink-200 dark:border-ink-700 p-4"
           >
-            <h3 className="font-semibold capitalize text-slate-800">
+            <h3 className="font-semibold capitalize text-ink-800 dark:text-ink-100">
               {type} Address
             </h3>
 
@@ -1374,7 +1472,7 @@ const handleSubmit = async () => {
 <Section number="3" title="Education Details">
   <div className="space-y-4">
     <div className="flex flex-wrap items-center justify-between gap-3">
-      <p className="text-sm text-slate-500">
+      <p className="text-sm text-ink-500 dark:text-ink-300">
         Add education details and upload the corresponding certificate.
       </p>
 
@@ -1394,14 +1492,14 @@ const handleSubmit = async () => {
             certificateUploadedAt: null,
           })
         }
-        className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700"
+        className="btn-primary !px-4 !py-2.5"
       >
         + Add Education
       </button>
     </div>
 
     {form.educationDetails.length === 0 && (
-      <p className="rounded-lg bg-slate-50 p-4 text-sm text-slate-500">
+      <p className="rounded-lg bg-ink-50 dark:bg-ink-800/50 p-4 text-sm text-ink-500 dark:text-ink-300">
         No education details added yet.
       </p>
     )}
@@ -1409,17 +1507,17 @@ const handleSubmit = async () => {
     {form.educationDetails.map((item, index) => (
       <div
         key={index}
-        className="space-y-4 rounded-xl border border-slate-200 p-4"
+        className="space-y-4 rounded-xl border border-ink-200 dark:border-ink-700 p-4"
       >
         <div className="flex items-center justify-between">
-          <h3 className="font-semibold text-slate-800">
+          <h3 className="font-semibold text-ink-800 dark:text-ink-100">
             Education #{index + 1}
           </h3>
 
           <button
             type="button"
             onClick={() => removeArray("educationDetails", index)}
-            className="text-sm font-medium text-red-600"
+            className="text-sm font-medium text-red-600 dark:text-red-400"
           >
             Remove
           </button>
@@ -1447,7 +1545,7 @@ const handleSubmit = async () => {
           ))}
         </div>
 
-        <div className="rounded-lg border border-dashed border-slate-300 bg-slate-50 p-4">
+        <div className="rounded-lg border border-dashed border-ink-200 dark:border-ink-700 bg-ink-50 dark:bg-ink-800/50 p-4">
           <label className={labelClass}>
             Education Certificate
           </label>
@@ -1465,7 +1563,7 @@ const handleSubmit = async () => {
           />
 
           {item.certificateFileName && (
-            <p className="mt-2 text-sm text-green-700">
+            <p className="mt-2 text-sm text-green-700 dark:text-green-300">
               Uploaded: {item.certificateFileName}
             </p>
           )}
@@ -1474,7 +1572,7 @@ const handleSubmit = async () => {
             type="button"
             disabled={saving || !selectedEducationFiles[index]}
             onClick={() => handleEducationCertificateUpload(index)}
-            className="mt-3 rounded-lg bg-slate-800 px-4 py-2 text-sm font-medium text-white hover:bg-slate-700 disabled:cursor-not-allowed disabled:opacity-50"
+            className="btn-outline mt-3"
           >
             {saving ? "Uploading..." : "Upload Certificate"}
           </button>
@@ -1511,7 +1609,7 @@ const handleSubmit = async () => {
 
    
 <Section number="5" title="Languages Known">
-  <p className="text-sm text-slate-500">
+  <p className="text-sm text-ink-500 dark:text-ink-300">
     Select the languages known by the employee and specify their skills.
   </p>
 
@@ -1519,17 +1617,17 @@ const handleSubmit = async () => {
     {form.languagesKnown.map((item, index) => (
       <div
         key={index}
-        className="rounded-xl border border-slate-200 bg-white p-4"
+        className="rounded-xl border border-ink-200 dark:border-ink-700 bg-white dark:bg-ink-900 p-4"
       >
         <div className="mb-4 flex items-center justify-between">
-          <h4 className="font-semibold text-slate-700">
+          <h4 className="font-semibold text-ink-700 dark:text-ink-200">
             Language {index + 1}
           </h4>
 
           <button
             type="button"
             onClick={() => removeArray("languagesKnown", index)}
-            className="text-sm font-medium text-red-600 hover:text-red-700"
+            className="text-sm font-medium text-red-600 hover:text-red-700 dark:text-red-400"
           >
             Remove
           </button>
@@ -1537,7 +1635,7 @@ const handleSubmit = async () => {
 
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
           <div>
-            <label className="mb-1 block text-sm font-medium text-slate-700">
+            <label className="mb-1 block text-sm font-medium text-ink-700 dark:text-ink-200">
               Select Language
             </label>
 
@@ -1558,7 +1656,7 @@ const handleSubmit = async () => {
                   value === "Other" ? "" : value
                 );
               }}
-              className="w-full rounded-lg border border-slate-300 px-3 py-2.5 outline-none focus:border-blue-500"
+              className="w-full rounded-lg border border-ink-200 dark:border-ink-700 px-3 py-2.5 outline-none focus:border-brand-500"
             >
               <option value="">Select Language</option>
               {LANGUAGE_OPTIONS.map((language) => (
@@ -1572,7 +1670,7 @@ const handleSubmit = async () => {
           {(!LANGUAGE_OPTIONS.includes(item.language) ||
             item.language === "") && (
             <div>
-              <label className="mb-1 block text-sm font-medium text-slate-700">
+              <label className="mb-1 block text-sm font-medium text-ink-700 dark:text-ink-200">
                 Enter Other Language
               </label>
               <input
@@ -1587,7 +1685,7 @@ const handleSubmit = async () => {
                   )
                 }
                 placeholder="Enter language name"
-                className="w-full rounded-lg border border-slate-300 px-3 py-2.5 outline-none focus:border-blue-500"
+                className="w-full rounded-lg border border-ink-200 dark:border-ink-700 px-3 py-2.5 outline-none focus:border-brand-500"
               />
             </div>
           )}
@@ -1598,7 +1696,7 @@ const handleSubmit = async () => {
             { key: "write", label: "Can Write?" },
           ].map((skill) => (
             <div key={skill.key}>
-              <label className="mb-1 block text-sm font-medium text-slate-700">
+              <label className="mb-1 block text-sm font-medium text-ink-700 dark:text-ink-200">
                 {skill.label}
               </label>
 
@@ -1612,7 +1710,7 @@ const handleSubmit = async () => {
                     e.target.value
                   )
                 }
-                className="w-full rounded-lg border border-slate-300 px-3 py-2.5 outline-none focus:border-blue-500"
+                className="w-full rounded-lg border border-ink-200 dark:border-ink-700 px-3 py-2.5 outline-none focus:border-brand-500"
               >
                 <option value="">Select</option>
                 <option value="Yes">Yes</option>
@@ -1635,7 +1733,7 @@ const handleSubmit = async () => {
         write: "",
       })
     }
-    className="mt-4 rounded-lg bg-blue-600 px-4 py-2.5 text-sm font-medium text-white hover:bg-blue-700"
+    className="btn-primary !px-4 !py-2.5"
   >
     + Add Another Language
   </button>
@@ -1729,7 +1827,7 @@ const handleSubmit = async () => {
           </div>
         </div>
 
-        <div className="border-t border-slate-100 pt-5">
+        <div className="border-t border-ink-100 dark:border-ink-800 pt-5">
           <RepeatableSection
             title="Children"
             items={form.familyDetails.children}
@@ -1758,7 +1856,7 @@ const handleSubmit = async () => {
           />
         </div>
 
-        <div className="border-t border-slate-100 pt-5">
+        <div className="border-t border-ink-100 dark:border-ink-800 pt-5">
           <RepeatableSection
             title="Parents / Dependents"
             items={form.familyDetails.parentsAndDependents}
@@ -1796,6 +1894,35 @@ const handleSubmit = async () => {
 
      
 <Section number="8" title="Other Details">
+  {ID_TYPES.map((documentType) => {
+    const saved =
+      form.otherDetails.identityDocuments.find(
+        (doc) => doc.documentType === documentType
+      ) || {};
+
+    return (
+      <fieldset
+        key={documentType}
+        className="rounded-xl border border-ink-200 p-4 dark:border-ink-700"
+      >
+        <legend className="px-2 text-sm font-semibold text-ink-800 dark:text-ink-100">
+          {documentType}
+        </legend>
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5">
+          {ID_FIELDS.map((field) => (
+            <Field
+              key={field.key}
+              label={field.label}
+              type={field.type}
+              value={saved[field.key]}
+              onChange={(value) => updateIdentity(documentType, field.key, value)}
+            />
+          ))}
+        </div>
+      </fieldset>
+    );
+  })}
+
   <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
     <TextArea
       label="Hobbies & Interests"
@@ -1827,17 +1954,17 @@ const handleSubmit = async () => {
 
     
 <Section number="9" title="Employee Documents">
-  <p className="text-sm text-slate-500">
+  <p className="text-sm text-ink-500 dark:text-ink-300">
     Select the required documents below. Files will be attached to the
     application and uploaded when you click Save Draft or Submit for
     Verification.
   </p>
 
-  <div className="mb-4 rounded-lg border border-blue-100 bg-blue-50 p-3">
-    <p className="text-sm font-semibold text-blue-900">
+  <div className="mb-4 rounded-lg border border-brand-100 bg-brand-50 p-3 dark:border-ink-700 dark:bg-ink-800">
+    <p className="text-sm font-semibold text-brand-900 dark:text-white">
       Required documents: {REQUIRED_DOCUMENT_NAMES.length}
     </p>
-    <p className="mt-1 text-xs text-blue-800">
+    <p className="mt-1 text-xs text-brand-800 dark:text-ink-100">
       You can save an incomplete application as Draft. All required
       documents must be attached before submission.
     </p>
@@ -1861,30 +1988,30 @@ const handleSubmit = async () => {
       return (
         <div
           key={documentName}
-          className="space-y-3 rounded-xl border border-slate-200 p-4"
+          className="space-y-3 rounded-xl border border-ink-200 dark:border-ink-700 p-4"
         >
           <div className="flex items-start justify-between gap-2">
             <div>
-              <h3 className="text-sm font-semibold text-slate-800">
+              <h3 className="text-sm font-semibold text-ink-800 dark:text-ink-100">
                 {documentName}
               </h3>
 
               {isRequired && (
-                <span className="mt-1 inline-block text-xs font-medium text-red-600">
+                <span className="mt-1 inline-block text-xs font-medium text-red-600 dark:text-red-400">
                   Required
                 </span>
               )}
             </div>
 
             {isUploaded && (
-              <span className="rounded-full bg-green-50 px-2 py-1 text-xs font-medium text-green-700">
+              <span className="rounded-full bg-green-50 px-2 py-1 text-xs font-medium text-green-700 dark:bg-green-950 dark:text-green-300">
                 Uploaded
               </span>
             )}
           </div>
 
           {isUploaded && (
-            <div className="text-xs text-slate-600">
+            <div className="text-xs text-ink-600 dark:text-ink-300">
               <p className="break-all">
                 {existing[0]?.fileName || "Document received"}
               </p>
@@ -1896,7 +2023,7 @@ const handleSubmit = async () => {
 
           {!isUploaded && (
             <>
-              <label className="block text-sm font-medium text-slate-700">
+              <label className="block text-sm font-medium text-ink-700 dark:text-ink-200">
                 Choose document
               </label>
 
@@ -1934,12 +2061,12 @@ const handleSubmit = async () => {
               />
 
               {selectedFile && (
-                <div className="flex items-center justify-between gap-3 rounded-lg border border-blue-100 bg-blue-50 p-3">
+                <div className="flex items-center justify-between gap-3 rounded-lg border border-brand-100 bg-brand-50 p-3 dark:border-ink-700 dark:bg-ink-800">
                   <div className="min-w-0">
-                    <p className="text-xs font-medium text-blue-800">
+                    <p className="text-xs font-medium text-brand-800 dark:text-ink-100">
                       Attached file
                     </p>
-                    <p className="break-all text-xs text-slate-700">
+                    <p className="break-all text-xs text-ink-700 dark:text-ink-200">
                       {selectedFile.name}
                     </p>
                   </div>
@@ -1952,7 +2079,7 @@ const handleSubmit = async () => {
                         [documentName]: null,
                       }));
                     }}
-                    className="shrink-0 rounded-lg border border-red-200 px-3 py-1.5 text-xs font-medium text-red-600 hover:bg-red-50"
+                    className="shrink-0 rounded-lg border border-red-200 px-3 py-1.5 text-xs font-medium text-red-600 hover:bg-red-50 dark:border-red-900 dark:text-red-400"
                   >
                     Remove
                   </button>
@@ -1960,7 +2087,7 @@ const handleSubmit = async () => {
               )}
 
               {!selectedFile && (
-                <p className="text-xs text-slate-400">
+                <p className="text-xs text-ink-400">
                   No file attached yet.
                 </p>
               )}
@@ -1977,8 +2104,66 @@ const handleSubmit = async () => {
 <Section number="10" title="Joining Kit">
   <div className="space-y-3">
 
+    {/* Checklist on page 1 of the joining kit */}
+    <div className="overflow-hidden rounded-xl border border-ink-200 dark:border-ink-700">
+      <button
+        type="button"
+        onClick={() =>
+          setOpenJoiningSection(
+            openJoiningSection === "checklist" ? null : "checklist"
+          )
+        }
+        className="flex w-full items-center justify-between bg-ink-50 dark:bg-ink-800/50 p-4 text-left hover:bg-brand-50 dark:hover:bg-ink-800"
+      >
+        <span className="font-semibold text-ink-800 dark:text-ink-100">
+          Joining Kit Checklist
+        </span>
+        <span className="text-xl">
+          {openJoiningSection === "checklist" ? "−" : "+"}
+        </span>
+      </button>
+
+      {(openJoiningSection === "checklist" || isPrintMode) && (
+        <ol className="grid grid-cols-1 gap-x-8 border-t border-ink-200 p-4 dark:border-ink-700 md:grid-cols-2">
+          {CHECKLIST.map(([key, label], index) => (
+            <li
+              key={key}
+              className="flex items-center justify-between gap-4 border-b border-ink-100 py-2.5 text-sm text-ink-700 dark:border-ink-800 dark:text-ink-200"
+            >
+              <span>
+                {index + 1}. {label}
+              </span>
+              <span
+                role="radiogroup"
+                aria-label={label}
+                className="flex shrink-0 gap-4"
+              >
+                {[true, false].map((answer) => (
+                  <label
+                    key={String(answer)}
+                    className="flex cursor-pointer items-center gap-1.5"
+                  >
+                    <input
+                      type="radio"
+                      name={`checklist-${key}`}
+                      checked={form.joiningChecklist[key] === answer}
+                      onChange={() =>
+                        updateSection("joiningChecklist", key, answer)
+                      }
+                      className="h-4 w-4 accent-brand-600"
+                    />
+                    {answer ? "Yes" : "No"}
+                  </label>
+                ))}
+              </span>
+            </li>
+          ))}
+        </ol>
+      )}
+    </div>
+
     {/* Acceptance of Terms & Conditions */}
-    <div className="overflow-hidden rounded-xl border border-slate-200">
+    <div className="overflow-hidden rounded-xl border border-ink-200 dark:border-ink-700">
 
       <button
         type="button"
@@ -1987,9 +2172,9 @@ const handleSubmit = async () => {
             openJoiningSection === "terms" ? null : "terms"
           )
         }
-        className="flex w-full items-center justify-between bg-slate-50 p-4 text-left hover:bg-slate-100"
+        className="flex w-full items-center justify-between bg-ink-50 dark:bg-ink-800/50 p-4 text-left hover:bg-brand-50 dark:hover:bg-ink-800"
       >
-        <span className="font-semibold text-slate-800">
+        <span className="font-semibold text-ink-800 dark:text-ink-100">
           Acceptance of Terms & Conditions
         </span>
 
@@ -1999,15 +2184,15 @@ const handleSubmit = async () => {
       </button>
 
       {(openJoiningSection === "terms" || isPrintMode) && (
-        <div className="space-y-4 border-t border-slate-200 p-4">
+        <div className="space-y-4 border-t border-ink-200 dark:border-ink-700 p-4">
 
-          <div className="rounded-lg bg-slate-50 p-4">
-            <h3 className="mb-2 font-semibold text-slate-800">
+          <div className="rounded-lg bg-ink-50 dark:bg-ink-800/50 p-4">
+            <h3 className="mb-2 font-semibold text-ink-800 dark:text-ink-100">
               Terms & Conditions
             </h3>
 
             
-<div className="space-y-5 text-sm leading-7 text-slate-700">
+<div className="space-y-5 text-sm leading-7 text-ink-700 dark:text-ink-200">
 
   <div>
     <p>TO,</p>
@@ -2089,7 +2274,7 @@ const handleSubmit = async () => {
   </div>
 
   
-<div className="border-t border-slate-300 pt-3 text-right">
+<div className="border-t border-ink-200 dark:border-ink-700 pt-3 text-right">
   {employeeSignaturePreviewUrl ? (
     <img
       src={employeeSignaturePreviewUrl}
@@ -2097,7 +2282,7 @@ const handleSubmit = async () => {
       className="inline-block h-14 max-w-48 object-contain"
     />
   ) : (
-    <p className="text-xs text-slate-500">
+    <p className="text-xs text-ink-500 dark:text-ink-300">
       Upload Employee Signature in Section 9.
     </p>
   )}
@@ -2161,7 +2346,7 @@ const handleSubmit = async () => {
   </div>
 
   
-<div className="border-t border-slate-300 pt-3 text-right">
+<div className="border-t border-ink-200 dark:border-ink-700 pt-3 text-right">
   {employeeSignaturePreviewUrl ? (
     <img
       src={employeeSignaturePreviewUrl}
@@ -2169,7 +2354,7 @@ const handleSubmit = async () => {
       className="inline-block h-14 max-w-48 object-contain"
     />
   ) : (
-    <p className="text-xs text-slate-500">
+    <p className="text-xs text-ink-500 dark:text-ink-300">
       Upload Employee Signature in Section 9.
     </p>
   )}
@@ -2238,7 +2423,7 @@ const handleSubmit = async () => {
   </div>
 
  
-<div className="border-t border-slate-300 pt-3 text-right">
+<div className="border-t border-ink-200 dark:border-ink-700 pt-3 text-right">
   {employeeSignaturePreviewUrl ? (
     <img
       src={employeeSignaturePreviewUrl}
@@ -2246,7 +2431,7 @@ const handleSubmit = async () => {
       className="inline-block h-14 max-w-48 object-contain"
     />
   ) : (
-    <p className="text-xs text-slate-500">
+    <p className="text-xs text-ink-500 dark:text-ink-300">
       Upload Employee Signature in Section 9.
     </p>
   )}
@@ -2286,7 +2471,7 @@ const handleSubmit = async () => {
     </div>
 
 {/* Acceptance of Leave & Duty Policies */}
-<div className="overflow-hidden rounded-xl border border-slate-200">
+<div className="overflow-hidden rounded-xl border border-ink-200 dark:border-ink-700">
 
   {/* Accordion Header */}
   <button
@@ -2296,9 +2481,9 @@ const handleSubmit = async () => {
         openJoiningSection === "leave" ? null : "leave"
       )
     }
-    className="flex w-full items-center justify-between bg-slate-50 p-4 text-left hover:bg-slate-100"
+    className="flex w-full items-center justify-between bg-ink-50 dark:bg-ink-800/50 p-4 text-left hover:bg-brand-50 dark:hover:bg-ink-800"
   >
-    <span className="font-semibold text-slate-800">
+    <span className="font-semibold text-ink-800 dark:text-ink-100">
       Acceptance of Leave & Duty Policies
     </span>
 
@@ -2309,15 +2494,15 @@ const handleSubmit = async () => {
 
   {/* Accordion Content */}
  {(openJoiningSection === "leave" || isPrintMode) && (
-    <div className="space-y-5 border-t border-slate-200 p-5">
+    <div className="space-y-5 border-t border-ink-200 dark:border-ink-700 p-5">
 
       {/* Leave Policy */}
       <div>
-        <h3 className="mb-3 text-base font-bold text-slate-800">
+        <h3 className="mb-3 text-base font-bold text-ink-800 dark:text-ink-100">
           LEAVE POLICY
         </h3>
 
-        <ul className="list-disc space-y-2 pl-6 text-sm leading-7 text-slate-700">
+        <ul className="list-disc space-y-2 pl-6 text-sm leading-7 text-ink-700 dark:text-ink-200">
           <li>
             Employees will be eligible for leave on completion of a full calendar year of service as under:
             <ul className="list-[circle] pl-6">
@@ -2350,12 +2535,12 @@ const handleSubmit = async () => {
       </div>
 
       {/* Duty & Overtime Policy */}
-      <div className="border-t border-slate-200 pt-5">
-        <h3 className="mb-3 text-base font-bold text-slate-800">
+      <div className="border-t border-ink-200 dark:border-ink-700 pt-5">
+        <h3 className="mb-3 text-base font-bold text-ink-800 dark:text-ink-100">
           DUTY & OVERTIME (OT) POLICY
         </h3>
 
-        <ul className="list-disc space-y-2 pl-6 text-sm leading-7 text-slate-700">
+        <ul className="list-disc space-y-2 pl-6 text-sm leading-7 text-ink-700 dark:text-ink-200">
           <li>
             Each employee is allowed to perform a maximum of 6 days of overtime (OT).
           </li>
@@ -2375,8 +2560,8 @@ const handleSubmit = async () => {
       </div>
 
       {/* Single Combined Acceptance */}
-      <div className="border-t border-slate-200 pt-5">
-        <label className="flex items-start gap-3 text-sm text-slate-700">
+      <div className="border-t border-ink-200 dark:border-ink-700 pt-5">
+        <label className="flex items-start gap-3 text-sm text-ink-700 dark:text-ink-200">
           <input
             type="checkbox"
             checked={
@@ -2403,9 +2588,9 @@ const handleSubmit = async () => {
       </div>
 
       {/* Single Signature Position */}
-      <div className="border-t border-slate-200 pt-6">
+      <div className="border-t border-ink-200 dark:border-ink-700 pt-6">
         <div className="ml-auto w-64 text-center">
-          <div className="flex h-20 items-end justify-center border-b border-slate-400">
+          <div className="flex h-20 items-end justify-center border-b border-ink-300 dark:border-ink-600">
             {employeeSignaturePreviewUrl ? (
               <img
                 src={employeeSignaturePreviewUrl}
@@ -2413,13 +2598,13 @@ const handleSubmit = async () => {
                 className="inline-block h-14 max-w-48 object-contain"
               />
             ) : (
-              <p className="text-xs text-slate-500">
+              <p className="text-xs text-ink-500 dark:text-ink-300">
                 Upload Employee Signature in Section 9.
               </p>
             )}
           </div>
  
-          <p className="mt-2 text-sm font-semibold text-slate-800">
+          <p className="mt-2 text-sm font-semibold text-ink-800 dark:text-ink-100">
             Signature of Employee
           </p>
         </div>
@@ -2438,7 +2623,7 @@ const handleSubmit = async () => {
         openJoiningSection === "penalties" ? null : "penalties"
       )
     }
-    className="w-full flex justify-between items-center p-4 bg-gray-100 font-semibold text-left"
+    className="w-full flex justify-between items-center p-4 bg-brand-50 dark:bg-ink-800 font-semibold text-left"
   >
     <span>Acceptance of Penalties & Punishment Policy</span>
     <span>{openJoiningSection === "penalties" ? "−" : "+"}</span>
@@ -2451,14 +2636,14 @@ const handleSubmit = async () => {
       </h3>
 
       <div className="overflow-x-auto">
-        <table className="w-full border-collapse border border-gray-400 text-sm">
+        <table className="w-full border-collapse border border-ink-300 dark:border-ink-600 text-sm">
           <thead>
-            <tr className="bg-gray-100">
-              <th className="border border-gray-400 p-2">Sl. No.</th>
-              <th className="border border-gray-400 p-2">
+            <tr className="bg-brand-50 dark:bg-ink-800">
+              <th className="border border-ink-300 dark:border-ink-600 p-2">Sl. No.</th>
+              <th className="border border-ink-300 dark:border-ink-600 p-2">
                 Offence / Violation
               </th>
-              <th className="border border-gray-400 p-2">
+              <th className="border border-ink-300 dark:border-ink-600 p-2">
                 Penalty / Disciplinary Action
               </th>
             </tr>
@@ -2548,13 +2733,13 @@ const handleSubmit = async () => {
               ],
             ].map((item) => (
               <tr key={item[0]}>
-                <td className="border border-gray-400 p-2 text-center">
+                <td className="border border-ink-300 dark:border-ink-600 p-2 text-center">
                   {item[0]}
                 </td>
-                <td className="border border-gray-400 p-2">
+                <td className="border border-ink-300 dark:border-ink-600 p-2">
                   {item[1]}
                 </td>
-                <td className="border border-gray-400 p-2">
+                <td className="border border-ink-300 dark:border-ink-600 p-2">
                   {item[2]}
                 </td>
               </tr>
@@ -2583,10 +2768,12 @@ const handleSubmit = async () => {
   S/O/D/O{" "}
   <input
     type="text"
-    value={penaltiesParentName}
-    onChange={(e) => setPenaltiesParentName(e.target.value)}
+    value={form.personalDetails.fatherMotherSpouseName || ""}
+    onChange={(e) =>
+      updateSection("personalDetails", "fatherMotherSpouseName", e.target.value)
+    }
     placeholder="Enter Name"
-    className="inline-block w-56 border-b border-gray-400 bg-transparent px-2 py-1 outline-none focus:border-blue-600"
+    className="inline-block w-56 border-b border-ink-300 dark:border-ink-600 bg-transparent px-2 py-1 outline-none focus:border-brand-600"
   />{" "}
   have carefully read and understood the terms and conditions stated
   in the appointment letter and hereby confirm my acceptance for the
@@ -2609,10 +2796,12 @@ const handleSubmit = async () => {
   Employee ID:{" "}
   <input
     type="text"
-    value={penaltiesEmployeeId}
-    onChange={(e) => setPenaltiesEmployeeId(e.target.value)}
+    value={form.policyAcceptance.penaltiesEmployeeId || ""}
+    onChange={(e) =>
+      updateSection("policyAcceptance", "penaltiesEmployeeId", e.target.value)
+    }
     placeholder="Enter Employee ID"
-    className="inline-block w-40 border-b border-gray-400 bg-transparent px-2 py-1 outline-none focus:border-blue-600"
+    className="inline-block w-40 border-b border-ink-300 dark:border-ink-600 bg-transparent px-2 py-1 outline-none focus:border-brand-600"
   />
 </p>
           <p className="mt-6 font-semibold">Signature of Employee</p>
@@ -2623,7 +2812,7 @@ const handleSubmit = async () => {
     className="inline-block h-14 max-w-48 object-contain"
   />
 ) : (
-  <p className="text-xs text-slate-500">
+  <p className="text-xs text-ink-500 dark:text-ink-300">
     Upload Employee Signature in Section 9.
   </p>
 )}
@@ -2664,7 +2853,7 @@ const handleSubmit = async () => {
         openJoiningSection === "assets" ? null : "assets"
       )
     }
-    className="w-full flex justify-between items-center p-4 bg-gray-100 font-semibold text-left"
+    className="w-full flex justify-between items-center p-4 bg-brand-50 dark:bg-ink-800 font-semibold text-left"
   >
     <span>Employee Declaration – Office Assets</span>
     <span>{openJoiningSection === "assets" ? "−" : "+"}</span>
@@ -2709,17 +2898,17 @@ const handleSubmit = async () => {
             {form.employmentDetails.siteLocation || "............................"}
           </strong>.
           I have received the following office assets at joining time
-          at My Job Services UCL. listed below:
+          at <strong>{companyName(company) || "............................"}</strong> listed below:
         </p>
       </div>
 
       <div className="overflow-x-auto">
-        <table className="w-full border-collapse border border-gray-400 text-sm">
+        <table className="w-full border-collapse border border-ink-300 dark:border-ink-600 text-sm">
           <thead>
-            <tr className="bg-gray-100">
+            <tr className="bg-brand-50 dark:bg-ink-800">
               {["SL", "Product", "Size", "Pair", "Status", "Confirmation"].map(
                 (heading) => (
-                  <th key={heading} className="border border-gray-400 p-2">
+                  <th key={heading} className="border border-ink-300 dark:border-ink-600 p-2">
                     {heading}
                   </th>
                 )
@@ -2728,22 +2917,13 @@ const handleSubmit = async () => {
           </thead>
 
           <tbody>
-            {[
-              "ID Card",
-              "Paint",
-              "Shirt",
-              "Safety Shoe",
-              "Safety Helmet",
-              "Safety Goggles",
-              "Safety Mask",
-              "",
-            ].map((product, index) => (
+            {ASSET_PRODUCTS.map((product, index) => (
               <tr key={index}>
-                <td className="border border-gray-400 p-2 text-center">
+                <td className="border border-ink-300 dark:border-ink-600 p-2 text-center">
                   {index + 1}
                 </td>
 
-                <td className="border border-gray-400 p-2">
+                <td className="border border-ink-300 dark:border-ink-600 p-2">
                   <input
                     className="w-full min-w-[100px] border rounded p-1"
                     value={form.assetsIssued?.[index]?.product ?? product}
@@ -2761,7 +2941,7 @@ const handleSubmit = async () => {
                 </td>
 
                 {["size", "pair", "status", "confirmation"].map((field) => (
-                  <td key={field} className="border border-gray-400 p-2">
+                  <td key={field} className="border border-ink-300 dark:border-ink-600 p-2">
                     <input
                       className="w-full min-w-[70px] border rounded p-1"
                       value={form.assetsIssued?.[index]?.[field] || ""}
@@ -2848,7 +3028,7 @@ const handleSubmit = async () => {
     className="inline-block h-14 max-w-48 object-contain"
   />
 ) : (
-  <p className="text-xs text-slate-500">
+  <p className="text-xs text-ink-500 dark:text-ink-300">
     Upload Employee Signature in Section 9.
   </p>
 )}
@@ -2864,8 +3044,10 @@ const handleSubmit = async () => {
          <input
   type="text"
   className="w-full border rounded p-2"
-  value={assetEmployeeCode}
-  onChange={(e) => setAssetEmployeeCode(e.target.value)}
+  value={form.assetDeclaration.employeeCode || ""}
+  onChange={(e) =>
+    updateSection("assetDeclaration", "employeeCode", e.target.value)
+  }
   placeholder="Enter Employee Code"
 />
 
@@ -2890,7 +3072,7 @@ const handleSubmit = async () => {
         openJoiningSection === "declaration" ? null : "declaration"
       )
     }
-    className="w-full flex justify-between items-center p-4 bg-gray-100 font-semibold text-left"
+    className="w-full flex justify-between items-center p-4 bg-brand-50 dark:bg-ink-800 font-semibold text-left"
   >
     <span>Employee Declaration</span>
     <span>{openJoiningSection === "declaration" ? "−" : "+"}</span>
@@ -2904,7 +3086,7 @@ const handleSubmit = async () => {
           type="text"
           value={form.personalDetails.name || ""}
           readOnly
-          className="w-full border-b border-gray-400 p-2 mt-1 bg-gray-50"
+          className="w-full border-b border-ink-300 dark:border-ink-600 p-2 mt-1 bg-ink-50 dark:bg-ink-800"
         />
       </div>
 
@@ -2920,18 +3102,18 @@ const handleSubmit = async () => {
         , Son/Daughter of Shri{" "}
         <input
           type="text"
-          value={form.employeeDeclaration.fatherName || ""}
+          value={form.employeeDeclaration.parentName || ""}
           onChange={(e) =>
             setForm((prev) => ({
               ...prev,
               employeeDeclaration: {
                 ...prev.employeeDeclaration,
-                fatherName: e.target.value,
+                parentName: e.target.value,
               },
             }))
           }
           placeholder="Father's Name"
-          className="inline-block border-b border-gray-400 px-2 py-1 w-48"
+          className="inline-block border-b border-ink-300 dark:border-ink-600 px-2 py-1 w-48 bg-transparent"
         />
         {" "}age{" "}
         <input
@@ -2946,7 +3128,7 @@ const handleSubmit = async () => {
               },
             }))
           }
-          className="inline-block border-b border-gray-400 px-2 py-1 w-20"
+          className="inline-block border-b border-ink-300 dark:border-ink-600 px-2 py-1 w-20 bg-transparent"
         />
         {" "}years, resident of{" "}
         <input
@@ -2962,7 +3144,7 @@ const handleSubmit = async () => {
             }))
           }
           placeholder="Residential Address"
-          className="inline-block border-b border-gray-400 px-2 py-1 w-64"
+          className="inline-block border-b border-ink-300 dark:border-ink-600 px-2 py-1 w-64 bg-transparent"
         />
         , in the, do hereby declare that:
       </p>
@@ -3065,7 +3247,7 @@ const handleSubmit = async () => {
     className="inline-block h-14 max-w-48 object-contain"
   />
 ) : (
-  <p className="text-xs text-slate-500">
+  <p className="text-xs text-ink-500 dark:text-ink-300">
     Upload Employee Signature in Section 9.
   </p>
 )}
@@ -3086,15 +3268,17 @@ const handleSubmit = async () => {
       window.print();
     }, 500);
   }}
-  className="mb-4 rounded-lg bg-blue-700 px-5 py-3 font-semibold text-white hover:bg-blue-800"
+  className="mb-4 rounded-lg bg-brand-700 px-5 py-3 font-semibold text-white hover:bg-brand-800"
 >
   Print Joining Kit & Policy Acceptance
 </button>
 </div>
      
-      <div className="sticky bottom-3 z-20 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white/95 p-4 shadow-lg backdrop-blur">
-        <p className="text-xs text-slate-500">
-          {employeeId
+      <div className="sticky bottom-3 z-20 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-ink-200 dark:border-ink-700 bg-white/95 dark:bg-ink-900/95 p-4 shadow-lg backdrop-blur">
+        <p className="text-xs text-ink-500 dark:text-ink-300">
+          {isAdmin
+            ? "Site HR submits the application for verification once it is complete."
+            : employeeId
             ? "Application is linked to an existing employee record."
             : "Save Draft or Submit. A new employee record will be created automatically."}
         </p>
@@ -3104,7 +3288,7 @@ const handleSubmit = async () => {
             type="button"
             disabled={saving}
             onClick={handleSaveDraft}
-            className="rounded-lg bg-slate-800 px-5 py-2.5 text-sm font-semibold text-white hover:bg-slate-700 disabled:opacity-50"
+            className={`${isSiteHR ? "btn-outline" : "btn-primary"} !px-5 !py-2.5`}
           >
             {saving
               ? "Saving..."
@@ -3113,13 +3297,16 @@ const handleSubmit = async () => {
                 : "Save as Draft"}
           </button>
 
-         <button
-  type="button"
-  onClick={handleSubmit}
-  disabled={saving}
->
-  {saving ? "Submitting..." : "Submit for Verification"}
-</button>
+          {isSiteHR && (
+            <button
+              type="button"
+              onClick={handleSubmit}
+              disabled={saving}
+              className="btn-primary !px-5 !py-2.5"
+            >
+              {saving ? "Submitting..." : "Submit for Verification"}
+            </button>
+          )}
         </div>
       </div>
     </div>

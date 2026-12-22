@@ -14,6 +14,12 @@ export const ROLES = {
   HR: "HR",
 };
 
+export const ROLE_LABEL = {
+  SUPER_ADMIN: "Super Admin",
+  ADMIN: "HQ Admin",
+  HR: "Site HR",
+};
+
 const STORAGE_KEY = "utkalGroupHRMSUser";
 const TOKEN_KEY = "utkalGroupHRMSToken";
 

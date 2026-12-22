@@ -2,75 +2,20 @@ import fs from "fs";
 import path from "path";
 import Employee from "../models/Employee.js";
 import mongoose from "mongoose";
+import { COMPANY_CODES } from "../config/companies.js";
+import {
+  REQUIRED_EMPLOYEE_DOCUMENTS,
+  normalizeDocumentName,
+  getMissingRequiredDocuments,
+} from "../config/requiredDocuments.js";
 import EmployeeCodeConfig from "../models/EmployeeCodeConfig.js";
-import { generateJoiningKitPdf } from "../services/joiningKitService.js";
+import {
+  createJoiningKitBuffer,
+  generateJoiningKitPdf,
+} from "../services/joiningKitService.js";
 
 // Create a new employee joining record  
 
-const REQUIRED_EMPLOYEE_DOCUMENTS = [
-  {
-    name: "Aadhaar Front",
-    aliases: ["aadhaarfront", "aadhaarcardfront"],
-  },
-  {
-    name: "Aadhaar Back",
-    aliases: ["aadhaarback", "aadhaarcardback"],
-  },
-  {
-    name: "Photograph",
-    aliases: [
-      "photograph",
-      "photographs",
-      "passportphoto",
-      "passportsizephoto",
-      "passportsizephotographs",
-    ],
-  },
-  {
-    name: "Bank Details",
-    aliases: [
-      "bankdetails",
-      "bankdetailsproof",
-      "bankdetailproof",
-      "bankproof",
-    ],
-  },
-  {
-    name: "Self Declaration",
-    aliases: [
-      "selfdeclaration",
-      "selfdeclarationform",
-      "handwrittenselfdeclaration",
-    ],
-  },
-  {
-    name: "Employee Signature",
-    aliases: ["employeesignature", "signature", "employeesign"],
-  },
-];
-
-const normalizeDocumentName = (value) =>
-  String(value || "")
-    .toLowerCase()
-    .replace(/[^a-z0-9]/g, "");
-
-const getMissingRequiredDocuments = (
-  employee,
-  allowedStatuses = ["UPLOADED", "VERIFIED"]
-) => {
-  const uploadedDocuments = employee.uploadedDocuments || [];
-
-  return REQUIRED_EMPLOYEE_DOCUMENTS.filter((required) => {
-    return !uploadedDocuments.some((doc) => {
-      const documentName = normalizeDocumentName(doc.documentName);
-
-      return (
-        required.aliases.includes(documentName) &&
-        allowedStatuses.includes(doc.status)
-      );
-    });
-  }).map((required) => required.name);
-};
 
 
 
@@ -93,10 +38,8 @@ export const createEmployee = async (req, res) => {
       req.admin.assignedSite || ""
     ).trim();
 
-    const allowedCompanies = ["UTKAL", "UCL", "TOPFRONT"];
-
     if (
-      !allowedCompanies.includes(assignedCompany) ||
+      !COMPANY_CODES.includes(assignedCompany) ||
       !assignedSite
     ) {
       return res.status(403).json({
@@ -353,14 +296,6 @@ export const updateEmployee = async (req, res) => {
   try {
     const { id } = req.params;
 
-// Only Site HR can edit employee joining applications
-if (req.admin?.role !== "HR") {
-  return res.status(403).json({
-    success: false,
-    message: "Only Site HR can edit employee joining applications",
-  });
-}
-
     // Validate employee ID
     if (!mongoose.isValidObjectId(id)) {
       return res.status(400).json({
@@ -435,26 +370,6 @@ if (req.admin?.role !== "HR") {
       });
     }
 
-    // Site HR cannot change company or site assignment
-    if (req.admin.role === "HR") {
-      const restrictedAssignmentFields = [
-        "employmentDetails.company",
-        "employmentDetails.clientSite",
-      ];
-
-      const attemptedChanges = Object.keys(updates).filter((field) =>
-        restrictedAssignmentFields.includes(field)
-      );
-
-      if (attemptedChanges.length > 0) {
-        return res.status(403).json({
-          success: false,
-          message: "Site HR cannot change employee company or site assignment",
-          fields: attemptedChanges,
-        });
-      }
-    }
-
     const existingEmployee = await Employee.findOne({
   _id: id,
   ...(req.employeeScope || {}),
@@ -467,11 +382,29 @@ if (!existingEmployee) {
   });
 }
 
-// Site HR can edit only Draft or Correction Required applications
-if (
-  req.admin.role === "HR" &&
-  !["DRAFT", "CORRECTION_REQUIRED"].includes(existingEmployee.status)
-) {
+// Site HR cannot change company or site assignment. The form always sends
+// these fields, so only a different value is refused.
+if (req.admin.role === "HR") {
+  const attemptedChanges = [
+    "employmentDetails.company",
+    "employmentDetails.clientSite",
+  ].filter(
+    (field) =>
+      updates[field] !== undefined &&
+      updates[field] !== existingEmployee.get(field)
+  );
+
+  if (attemptedChanges.length > 0) {
+    return res.status(403).json({
+      success: false,
+      message: "Site HR cannot change employee company or site assignment",
+      fields: attemptedChanges,
+    });
+  }
+}
+
+// Submitted and approved applications are locked for everyone
+if (!["DRAFT", "CORRECTION_REQUIRED"].includes(existingEmployee.status)) {
   return res.status(403).json({
     success: false,
     message: "You can only edit Draft or Correction Required applications",
@@ -1233,14 +1166,6 @@ export const uploadEmployeeDocument = async (req, res) => {
         fs.unlinkSync(req.file.path);
       }
     };
-
-    if (req.admin?.role !== "HR") {
-      cleanupFile();
-      return res.status(403).json({
-        success: false,
-        message: "Only Site HR can upload employee documents",
-      });
-    }
 
     if (!mongoose.isValidObjectId(id)) {
       cleanupFile();
@@ -2029,7 +1954,7 @@ export const submitJoiningApplication = async (req, res) => {
       });
     }
 
-    if (!["UTKAL", "UCL", "TOPFRONT"].includes(employment.company)) {
+    if (!COMPANY_CODES.includes(employment.company)) {
       cleanupFiles();
 
       return res.status(400).json({
@@ -2246,6 +2171,41 @@ export const generateEmployeeJoiningKit = async (req, res) => {
     return res.status(500).json({
       success: false,
       message: error.message,
+    });
+  }
+};
+// Download the joining kit, built from the employee's current details.
+export const downloadEmployeeJoiningKit = async (req, res) => {
+  try {
+    const employee = await Employee.findOne({
+      _id: req.params.id,
+      ...(req.employeeScope || {}),
+    });
+
+    if (!employee) {
+      return res.status(404).json({
+        success: false,
+        message: "Employee not found or access denied",
+      });
+    }
+
+    if (employee.status !== "APPROVED" || !employee.employeeId) {
+      return res.status(400).json({
+        success: false,
+        message: "The joining kit is available after the employee is approved.",
+      });
+    }
+
+    const pdf = await createJoiningKitBuffer(employee);
+    const safeId = employee.employeeId.replace(/[^a-zA-Z0-9_-]/g, "_");
+
+    return res.type("pdf").attachment(`Joining-Kit-${safeId}.pdf`).send(pdf);
+  } catch (error) {
+    console.error("Joining Kit Download Error:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: "Failed to create the joining kit",
     });
   }
 };

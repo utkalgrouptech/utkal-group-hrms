@@ -731,6 +731,26 @@ export const getMonthlyAttendanceReport = async (req, res) => {
       },
     ]);
 
+    // Attendance per day, for the trend chart
+    const count = (status) => ({
+      $sum: { $cond: [{ $eq: ["$status", status] }, 1, 0] },
+    });
+    const daily = await Attendance.aggregate([
+      { $match: attendanceQuery },
+      {
+        $group: {
+          _id: "$attendanceDate",
+          PRESENT: count("PRESENT"),
+          ABSENT: count("ABSENT"),
+          HALF_DAY: count("HALF_DAY"),
+          LEAVE: count("LEAVE"),
+          WEEKLY_OFF: count("WEEKLY_OFF"),
+        },
+      },
+      { $sort: { _id: 1 } },
+      { $project: { _id: 0, date: "$_id", PRESENT: 1, ABSENT: 1, HALF_DAY: 1, LEAVE: 1, WEEKLY_OFF: 1 } },
+    ]);
+
     // Match attendance totals with the complete employee list
     const attendanceMap = new Map(
       attendanceReport.map((record) => [
@@ -773,6 +793,7 @@ export const getMonthlyAttendanceReport = async (req, res) => {
       month,
       totalEmployees: report.length,
       report,
+      daily,
     });
   } catch (error) {
     console.error("Monthly Attendance Report Error:", error.message);

@@ -9,6 +9,10 @@ import employeeRoutes from "./routes/employeeRoutes.js";
 import employeeCodeRoutes from "./routes/employeeCodeRoutes.js";
 import adminRoutes from "./routes/adminRoutes.js";
 import attendanceRoutes from "./routes/attendanceRoutes.js";
+import leaveRoutes from "./routes/leaveRoutes.js";
+import taskRoutes from "./routes/taskRoutes.js";
+import payrollRoutes from "./routes/payrollRoutes.js";
+import { ensureEmployeeCodeConfigs } from "./services/employeeCodeService.js";
 
 dotenv.config();
 
@@ -29,6 +33,9 @@ app.use("/api/admins", adminRoutes);
 app.use("/api/employees", employeeRoutes);
 app.use("/api/employee-code", employeeCodeRoutes);
 app.use("/api/attendance", attendanceRoutes);
+app.use("/api/leaves", leaveRoutes);
+app.use("/api/tasks", taskRoutes);
+app.use("/api/payroll", payrollRoutes);
 
 // Basic API
 app.get("/", (req, res) => {
@@ -51,6 +58,7 @@ app.get("/api/health", (req, res) => {
 const startServer = async () => {
   try {
     await connectDB();
+    await ensureEmployeeCodeConfigs();
 
     const PORT = process.env.PORT || 5000;
 
