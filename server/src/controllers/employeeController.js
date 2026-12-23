@@ -1192,6 +1192,25 @@ const removeUnlinkedCertificates = (employee) => {
   return unlinked.map((document) => document.filePath);
 };
 
+const PHOTOGRAPH = "Photograph";
+const PHOTO_VERIFIED = "This employee's photograph is already verified";
+
+const hasVerifiedPhoto = (employee) =>
+  employee.uploadedDocuments.some(
+    (document) => document.documentName === PHOTOGRAPH && document.status === "VERIFIED"
+  );
+
+// Keeps only the newest photo that HQ has not reviewed yet.
+// Returns the files to delete after saving.
+const removeReplacedPhotos = (employee) => {
+  const replaced = employee.uploadedDocuments
+    .filter((document) => document.documentName === PHOTOGRAPH && document.status === "UPLOADED")
+    .slice(0, -1);
+
+  replaced.forEach((document) => employee.uploadedDocuments.pull({ _id: document._id }));
+  return replaced.map((document) => document.filePath);
+};
+
 const deleteUploadedFiles = (filePaths) =>
   filePaths.forEach((filePath) =>
     fs.rmSync(path.resolve("uploads/employees", path.basename(filePath)), { force: true })
@@ -1318,6 +1337,14 @@ export const uploadEmployeeDocument = async (req, res) => {
       });
     }
 
+    if (documentName.trim() === PHOTOGRAPH && hasVerifiedPhoto(employee)) {
+      cleanupFile();
+      return res.status(400).json({
+        success: false,
+        message: PHOTO_VERIFIED,
+      });
+    }
+
     // Normal employee documents
     employee.uploadedDocuments.push({
       documentName: documentName.trim(),
@@ -1328,7 +1355,9 @@ export const uploadEmployeeDocument = async (req, res) => {
       remarks: "",
     });
 
+    const replacedPhotos = removeReplacedPhotos(employee);
     await employee.save();
+    deleteUploadedFiles(replacedPhotos);
 
     return res.status(201).json({
       success: true,
@@ -1514,10 +1543,10 @@ export const previewEmployeeDocument = async (req, res) => {
       });
     }
 
-    if (document.documentName !== "Employee Signature") {
+    if (!["Employee Signature", PHOTOGRAPH].includes(document.documentName)) {
       return res.status(403).json({
         success: false,
-        message: "Only Employee Signature preview is allowed",
+        message: "Only the photograph and employee signature can be previewed",
       });
     }
 
@@ -1533,7 +1562,7 @@ export const previewEmployeeDocument = async (req, res) => {
     if (!fs.existsSync(filePath)) {
       return res.status(404).json({
         success: false,
-        message: "Signature file not found",
+        message: "Document file not found",
       });
     }
 
@@ -1548,7 +1577,7 @@ export const previewEmployeeDocument = async (req, res) => {
     if (!contentTypes[extension]) {
       return res.status(400).json({
         success: false,
-        message: "Signature must be a JPG or PNG image",
+        message: "The document must be a JPG or PNG image",
       });
     }
 
@@ -1557,11 +1586,11 @@ export const previewEmployeeDocument = async (req, res) => {
 
     return res.sendFile(filePath);
   } catch (error) {
-    console.error("Signature preview error:", error);
+    console.error("Document preview error:", error);
 
     return res.status(500).json({
       success: false,
-      message: "Failed to preview employee signature",
+      message: "Failed to preview the document",
     });
   }
 };
@@ -2146,6 +2175,18 @@ export const submitJoiningApplication = async (req, res) => {
         });
       }
 
+      if (
+        uploadedDocuments.some((doc) => doc.documentName === PHOTOGRAPH) &&
+        hasVerifiedPhoto(employee)
+      ) {
+        cleanupFiles();
+
+        return res.status(400).json({
+          success: false,
+          message: PHOTO_VERIFIED,
+        });
+      }
+
       allowedFields.forEach((field) => {
         if (employeeData[field] !== undefined) {
           employee.set(field, employeeData[field]);
@@ -2154,6 +2195,7 @@ export const submitJoiningApplication = async (req, res) => {
 
       removedFiles = removeUnlinkedCertificates(employee);
       employee.uploadedDocuments.push(...uploadedDocuments);
+      removedFiles.push(...removeReplacedPhotos(employee));
 
       if (employee.status === "CORRECTION_REQUIRED") {
         employee.resubmittedBy = req.admin._id;

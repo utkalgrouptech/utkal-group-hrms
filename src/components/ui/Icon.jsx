@@ -6,6 +6,12 @@ const ICONS = {
       <circle cx="12" cy="12" r="3" />
     </>
   ),
+  camera: (
+    <>
+      <path d="M4 7h3l2-3h6l2 3h3a1.5 1.5 0 0 1 1.5 1.5v10A1.5 1.5 0 0 1 20 20H4a1.5 1.5 0 0 1-1.5-1.5v-10A1.5 1.5 0 0 1 4 7Z" />
+      <circle cx="12" cy="13" r="3.8" />
+    </>
+  ),
   edit: <path d="M4 20h4L19 9l-4-4L4 16v4ZM13 7l4 4" />,
   download: <path d="M12 3v12M7 10.5l5 5 5-5M4 20h16" />,
   close: <path d="M18 6 6 18M6 6l12 12" />,

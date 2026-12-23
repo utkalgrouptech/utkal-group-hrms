@@ -5,6 +5,7 @@ import { COMPANIES, companyName } from "../data/companies";
 import { useEffect, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import api from "../api/axios";
+import EmployeePhoto from "../components/employees/EmployeePhoto";
 import EducationCertificate from "../components/employees/EducationCertificate";
 import OtherDetailsDeclaration from "../components/employees/OtherDetailsDeclaration";
 import { dateInWords } from "../../server/src/utils/dateInWords.js";
@@ -75,10 +76,13 @@ const ASSET_PRODUCTS = [
 ];
 
 
+// Taken with the camera in its own section.
+const PHOTOGRAPH = "Photograph";
+
 const REQUIRED_DOCUMENT_NAMES = [
   "Aadhaar Front",
   "Aadhaar Back",
-  "Photograph",
+  PHOTOGRAPH,
   "Bank Details",
   "Self Declaration",
   "Employee Signature",
@@ -752,7 +756,8 @@ const getEmployeePayload = () => ({
           ["UPLOADED", "VERIFIED"].includes(doc.status)
       );
 
-      if (alreadyUploaded) continue;
+      // A new photo replaces the saved one.
+      if (alreadyUploaded && documentName !== PHOTOGRAPH) continue;
 
       const formData = new FormData();
       formData.append("documentName", documentName);
@@ -765,7 +770,13 @@ const getEmployeePayload = () => ({
 
       if (response.data?.document) {
         setUploadedDocuments((previous) => [
-          ...previous,
+          // The server deletes an unreviewed photo when it is replaced.
+          ...previous.filter(
+            (doc) =>
+              documentName !== PHOTOGRAPH ||
+              doc.documentName !== PHOTOGRAPH ||
+              doc.status !== "UPLOADED"
+          ),
           response.data.document,
         ]);
       }
@@ -1083,9 +1094,11 @@ const handleSubmit = async () => {
   } catch (error) {
     console.error("Submit Error:", error);
 
+    const missing = error.response?.data?.missingDocuments;
     setMessage(
-      error.response?.data?.message ||
-      "Failed to submit employee application"
+      (error.response?.data?.message ||
+        "Failed to submit employee application") +
+        (missing ? `. Missing: ${missing.join(", ")}.` : "")
     );
   } finally {
     setSaving(false);
@@ -1960,12 +1973,13 @@ const handleSubmit = async () => {
     </p>
     <p className="mt-1 text-xs text-brand-800 dark:text-ink-100">
       You can save an incomplete application as Draft. All required
-      documents must be attached before submission.
+      documents must be attached before submission. The photograph is taken
+      in section 10 below.
     </p>
   </div>
 
   <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-    {DOCUMENT_NAMES.map((documentName) => {
+    {DOCUMENT_NAMES.filter((name) => name !== PHOTOGRAPH).map((documentName) => {
       const existing = uploadedDocuments.filter(
         (doc) => doc.documentName === documentName
       );
@@ -2094,8 +2108,22 @@ const handleSubmit = async () => {
 </Section>
 
 
+<Section number="10" title="Employee Photo">
+  <EmployeePhoto
+    employeeId={employeeId}
+    document={uploadedDocuments.findLast(
+      (doc) => doc.documentName === PHOTOGRAPH
+    )}
+    file={selectedFiles[PHOTOGRAPH]}
+    disabled={saving}
+    onChange={(file) =>
+      setSelectedFiles((previous) => ({ ...previous, [PHOTOGRAPH]: file }))
+    }
+  />
+</Section>
+
   <div id="joining-kit-print">   
-<Section number="10" title="Joining Kit">
+<Section number="11" title="Joining Kit">
   <div className="space-y-3">
 
     {/* Acceptance of Terms & Conditions */}
