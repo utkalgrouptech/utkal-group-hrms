@@ -10,6 +10,7 @@ import {
 } from "../config/requiredDocuments.js";
 import { CHECKLIST } from "../services/joiningKitText.js";
 import { HttpError, handle } from "../utils/http.js";
+import { joiningKitFileName } from "../utils/joiningKitName.js";
 import EmployeeCodeConfig from "../models/EmployeeCodeConfig.js";
 import {
   createJoiningKitBuffer,
@@ -2303,9 +2304,14 @@ export const downloadEmployeeJoiningKit = async (req, res) => {
     }
 
     const pdf = await createJoiningKitBuffer(employee);
-    const safeId = employee.employeeId.replace(/[^a-zA-Z0-9_-]/g, "_");
+    // Encoded, because the "·" and Indian-language names are not plain ASCII.
+    const fileName = encodeURIComponent(joiningKitFileName(employee)).replace(
+      /['()*]/g,
+      (character) => `%${character.charCodeAt(0).toString(16)}`
+    );
+    res.set("Content-Disposition", `attachment; filename*=UTF-8''${fileName}`);
 
-    return res.type("pdf").attachment(`Joining-Kit-${safeId}.pdf`).send(pdf);
+    return res.type("pdf").send(pdf);
   } catch (error) {
     console.error("Joining Kit Download Error:", error);
 

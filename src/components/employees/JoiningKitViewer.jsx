@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import Modal from "../ui/Modal";
 import Icon from "../ui/Icon";
 import { fetchFile, saveBlob } from "../../utils/download";
+import { joiningKitFileName, joiningKitTitle } from "../../../server/src/utils/joiningKitName.js";
 
 // Shows the joining kit PDF of an approved employee, with a download button.
 export default function JoiningKitViewer({ employee, onClose }) {
@@ -31,7 +32,7 @@ export default function JoiningKitViewer({ employee, onClose }) {
       open
       wide="extra"
       title="Joining Kit"
-      subtitle={`${employee.personalDetails?.name || "Employee"} · ${employee.employeeId}`}
+      subtitle={joiningKitTitle(employee)}
       onClose={onClose}
       footer={
         <>
@@ -47,7 +48,7 @@ export default function JoiningKitViewer({ employee, onClose }) {
             type="button"
             className="btn-primary"
             disabled={!file}
-            onClick={() => saveBlob(file.blob, `Joining-Kit-${employee.employeeId}.pdf`)}
+            onClick={() => saveBlob(file.blob, joiningKitFileName(employee))}
           >
             <Icon name="download" className="h-4 w-4" />
             Download PDF
@@ -61,7 +62,8 @@ export default function JoiningKitViewer({ employee, onClose }) {
         </p>
       ) : file ? (
         <iframe
-          src={file.url}
+          // The browser's own toolbar would save the PDF under a random name.
+          src={`${file.url}#toolbar=0`}
           title="Joining kit PDF"
           className="h-[65vh] w-full rounded-lg border border-ink-200 bg-white dark:border-ink-700"
         />
