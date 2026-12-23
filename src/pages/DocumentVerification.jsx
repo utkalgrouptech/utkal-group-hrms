@@ -409,11 +409,8 @@ export default function DocumentVerification() {
           window.URL.revokeObjectURL(url);
         }, 1000);
       } else {
-        const previewWindow = window.open(
-          url,
-          "_blank",
-          "noopener,noreferrer"
-        );
+        // With "noopener" the browser always returns null, as if it was blocked.
+        const previewWindow = window.open(url, "_blank");
 
         if (!previewWindow) {
           window.URL.revokeObjectURL(url);
@@ -422,6 +419,7 @@ export default function DocumentVerification() {
           );
           return;
         }
+        previewWindow.opener = null;
 
         window.setTimeout(() => {
           window.URL.revokeObjectURL(url);

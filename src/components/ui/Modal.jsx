@@ -31,7 +31,7 @@ export default function Modal({
         aria-modal="true"
         aria-label={title}
         className={`card relative flex max-h-[90vh] w-full flex-col overflow-hidden ${
-          wide ? "max-w-2xl" : "max-w-lg"
+          wide === "extra" ? "max-w-5xl" : wide ? "max-w-2xl" : "max-w-lg"
         }`}
       >
         <div className="relative flex shrink-0 items-center justify-between gap-4 bg-brand-700 bg-brand-gradient px-6 py-4 text-white">

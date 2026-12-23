@@ -9,10 +9,10 @@ export const saveBlob = (blob, fileName) => {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 };
 
-export const downloadFile = async (path, fileName) => {
+export const fetchFile = async (path) => {
   try {
     const response = await api.get(path, { responseType: "blob" });
-    saveBlob(response.data, fileName);
+    return response.data;
   } catch (error) {
     // With responseType "blob" the JSON error message arrives as a blob too.
     const text = await error.response?.data?.text?.().catch(() => "");
@@ -25,6 +25,9 @@ export const downloadFile = async (path, fileName) => {
     throw new Error(message || "The file could not be downloaded.");
   }
 };
+
+export const downloadFile = async (path, fileName) =>
+  saveBlob(await fetchFile(path), fileName);
 
 const csvCell = (value) => {
   let text = String(value ?? "");

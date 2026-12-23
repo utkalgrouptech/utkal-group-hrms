@@ -7,6 +7,7 @@ const ICONS = {
     </>
   ),
   edit: <path d="M4 20h4L19 9l-4-4L4 16v4ZM13 7l4 4" />,
+  download: <path d="M12 3v12M7 10.5l5 5 5-5M4 20h16" />,
   close: <path d="M18 6 6 18M6 6l12 12" />,
   refresh: <path d="M20 11a8 8 0 1 0-.7 4.5M20 4v7h-7" />,
   moon: <path d="M20.5 14.2A8.5 8.5 0 1 1 9.8 3.5a6.8 6.8 0 0 0 10.7 10.7Z" />,

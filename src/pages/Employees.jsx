@@ -7,13 +7,13 @@ import Modal from "../components/ui/Modal";
 import Icon from "../components/ui/Icon";
 import api from "../api/axios";
 import { companyName } from "../data/companies";
-import { downloadFile } from "../utils/download";
 import { useAuth, ROLES } from "../context/AuthContext";
 import Badge from "../components/ui/Badge";
 import EmployeeDetails, {
   EDITABLE_STATUSES,
   formatDate,
 } from "../components/employees/EmployeeDetails";
+import JoiningKitViewer from "../components/employees/JoiningKitViewer";
 
 const STATUS_OPTIONS = [
   { value: "", label: "All joining statuses" },
@@ -29,47 +29,14 @@ const getName = (employee) =>
   employee.personalDetails?.name || "Unnamed employee";
 
 const editLink = (employee) => `/employee-application?id=${employee._id}`;
+const hasJoiningKit = (employee) =>
+  employee.status === "APPROVED" && Boolean(employee.employeeId);
 const isEditable = (employee) => EDITABLE_STATUSES.includes(employee.status);
 
 const getStatusLabel = (status) =>
   STATUS_OPTIONS.find((option) => option.value === status)?.label ||
   status ||
   "Unknown";
-
-function JoiningKitButton({ employee }) {
-  const [state, setState] = useState({ busy: false, error: "" });
-
-  const download = async () => {
-    setState({ busy: true, error: "" });
-    try {
-      await downloadFile(
-        `/employees/${employee._id}/joining-kit`,
-        `Joining-Kit-${employee.employeeId}.pdf`
-      );
-      setState({ busy: false, error: "" });
-    } catch (error) {
-      setState({ busy: false, error: error.message });
-    }
-  };
-
-  return (
-    <div className="mr-auto">
-      <button
-        type="button"
-        className="btn-primary"
-        disabled={state.busy}
-        onClick={download}
-      >
-        {state.busy ? "Preparing PDF..." : "Download joining kit"}
-      </button>
-      {state.error && (
-        <p role="alert" className="mt-2 text-xs text-red-600 dark:text-red-400">
-          {state.error}
-        </p>
-      )}
-    </div>
-  );
-}
 
 export default function Employees() {
   const { user } = useAuth();
@@ -78,12 +45,13 @@ export default function Employees() {
 
   const [employees, setEmployees] = useState([]);
   const [search, setSearch] = useState("");
- const [searchParams] = useSearchParams();
+  const [searchParams] = useSearchParams();
+  // Empty on the All Employees page, which also lists inactive employees.
+  const urlStatus = searchParams.get("status") || "";
+  const defaultActive = urlStatus ? "true" : "";
 
-const urlStatus = searchParams.get("status") || "";
-
-const [status, setStatus] = useState(urlStatus);
-  const [activeFilter, setActiveFilter] = useState("true");
+  const [status, setStatus] = useState(urlStatus);
+  const [activeFilter, setActiveFilter] = useState(defaultActive);
   const [page, setPage] = useState(1);
 
   const [pagination, setPagination] = useState({
@@ -98,11 +66,13 @@ const [status, setStatus] = useState(urlStatus);
   const [selectedEmployee, setSelectedEmployee] = useState(null);
   const [detailsLoading, setDetailsLoading] = useState(false);
   const [detailsError, setDetailsError] = useState("");
-     
+  const [kitEmployee, setKitEmployee] = useState(null);
+
   useEffect(() => {
-  setStatus(urlStatus);
-  setPage(1);
-}, [urlStatus]);
+    setStatus(urlStatus);
+    setActiveFilter(defaultActive);
+    setPage(1);
+  }, [urlStatus, defaultActive]);
 
   const fetchEmployees = useCallback(async () => {
     try {
@@ -203,7 +173,7 @@ const [status, setStatus] = useState(urlStatus);
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Employee Directory"
+        title={urlStatus ? "Employee Directory" : "All Employees"}
         subtitle="View and manage employee records and joining status."
       >
         <div className="card flex items-center gap-3 px-4 py-2">
@@ -268,13 +238,13 @@ const [status, setStatus] = useState(urlStatus);
           <table className="w-full min-w-[900px] text-sm">
             <thead>
               <tr className="table-head">
-                <th className="p-4 font-medium">Employee</th>
-                <th className="p-4 font-medium">Designation</th>
-                <th className="p-4 font-medium">Company</th>
-                <th className="p-4 font-medium">Site</th>
-                <th className="p-4 font-medium">Joining date</th>
-                <th className="p-4 font-medium">Joining status</th>
-                <th className="p-4 font-medium">Account</th>
+                <th className="px-2.5 py-4 2xl:px-4 font-medium">Employee</th>
+                <th className="px-2.5 py-4 2xl:px-4 font-medium">Designation</th>
+                <th className="px-2.5 py-4 2xl:px-4 font-medium">Company</th>
+                <th className="px-2.5 py-4 2xl:px-4 font-medium">Site</th>
+                <th className="px-2.5 py-4 2xl:px-4 font-medium">Joining date</th>
+                <th className="px-2.5 py-4 2xl:px-4 font-medium">Joining status</th>
+                <th className="px-2.5 py-4 2xl:px-4 font-medium">Account</th>
                 <th className="sticky right-0 bg-[#0C007E] p-4 text-right font-medium dark:bg-brand-800">
                   Actions
                 </th>
@@ -303,7 +273,7 @@ const [status, setStatus] = useState(urlStatus);
                       key={employee._id}
                       className="table-row"
                     >
-                      <td className="p-4">
+                      <td className="px-2.5 py-4 2xl:px-4">
                         <p className="whitespace-nowrap font-medium text-ink-800 dark:text-ink-100">
                           {name}
                         </p>
@@ -312,30 +282,30 @@ const [status, setStatus] = useState(urlStatus);
                         </p>
                       </td>
 
-                      <td className="p-4 text-ink-600 dark:text-ink-300">
+                      <td className="px-2.5 py-4 2xl:px-4 text-ink-600 dark:text-ink-300">
                         {employee.employmentDetails?.designation || "—"}
                       </td>
 
-                      <td className="p-4 text-ink-600 dark:text-ink-300">
+                      <td className="px-2.5 py-4 2xl:px-4 text-ink-600 dark:text-ink-300">
                         {companyName(employee.employmentDetails?.company)}
                       </td>
 
-                      <td className="p-4 text-ink-600 dark:text-ink-300">
+                      <td className="px-2.5 py-4 2xl:px-4 text-ink-600 dark:text-ink-300">
                         {employee.employmentDetails?.clientSite || "—"}
                       </td>
 
-                      <td className="p-4 text-ink-600 dark:text-ink-300">
+                      <td className="px-2.5 py-4 2xl:px-4 text-ink-600 dark:text-ink-300">
                         {formatDate(
                           employee.personalDetails?.dateOfJoining ||
                             employee.employmentDetails?.joinedAt
                         )}
                       </td>
 
-                      <td className="p-4">
+                      <td className="px-2.5 py-4 2xl:px-4">
                         <Badge status={getStatusLabel(employee.status)} />
                       </td>
 
-                      <td className="p-4">
+                      <td className="px-2.5 py-4 2xl:px-4">
                         <span
                           className={`rounded-full px-2.5 py-1 text-xs font-medium ${
                             employee.isActive
@@ -348,8 +318,8 @@ const [status, setStatus] = useState(urlStatus);
                       </td>
 
                       {/* Stays in view when the table is wider than the screen */}
-                      <td className="sticky right-0 border-l border-ink-100 bg-white p-3 dark:border-ink-800 dark:bg-ink-900">
-                        <div className="flex flex-col justify-end gap-2 xl:flex-row">
+                      <td className="sticky right-0 border-l border-ink-100 bg-white px-2 py-3 2xl:px-3 dark:border-ink-800 dark:bg-ink-900">
+                        <div className="grid justify-end gap-2 sm:grid-cols-[repeat(2,auto)] 2xl:flex">
                           <button
                             type="button"
                             className="btn-outline !px-3 !py-1.5 text-xs"
@@ -369,6 +339,24 @@ const [status, setStatus] = useState(urlStatus);
                               <Icon name="edit" className="h-4 w-4" />
                               Edit
                             </Link>
+                          )}
+
+                          {(hasJoiningKit(employee) || !urlStatus) && (
+                            <button
+                              type="button"
+                              className="btn-outline !px-3 !py-1.5 text-xs"
+                              aria-label={`Joining kit PDF of ${name}`}
+                              title={
+                                hasJoiningKit(employee)
+                                  ? "View or download the joining kit"
+                                  : "Available after the employee is approved"
+                              }
+                              disabled={!hasJoiningKit(employee)}
+                              onClick={() => setKitEmployee(employee)}
+                            >
+                              <Icon name="file" className="h-4 w-4" />
+                              PDF
+                            </button>
                           )}
 
                           {canManage && (
@@ -439,8 +427,18 @@ const [status, setStatus] = useState(urlStatus);
           footer={
             selectedEmployee && (
               <>
-                {selectedEmployee.status === "APPROVED" && (
-                  <JoiningKitButton employee={selectedEmployee} />
+                {hasJoiningKit(selectedEmployee) && (
+                  <button
+                    type="button"
+                    className="btn-primary mr-auto"
+                    onClick={() => {
+                      setKitEmployee(selectedEmployee);
+                      setSelectedEmployee(null);
+                    }}
+                  >
+                    <Icon name="file" className="h-4 w-4" />
+                    Joining kit PDF
+                  </button>
                 )}
                 <button
                   type="button"
@@ -477,6 +475,13 @@ const [status, setStatus] = useState(urlStatus);
               <EmployeeDetails employee={selectedEmployee} />
             ) : null}
         </Modal>
+      )}
+
+      {kitEmployee && (
+        <JoiningKitViewer
+          employee={kitEmployee}
+          onClose={() => setKitEmployee(null)}
+        />
       )}
     </div>
   );

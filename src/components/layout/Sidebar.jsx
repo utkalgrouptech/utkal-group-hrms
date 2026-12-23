@@ -14,6 +14,12 @@ const EMPLOYEE_ITEMS = [
     roles: [ROLES.HR],
   },
   {
+    to: "/employees",
+    label: "All Employees",
+    icon: "users",
+    roles: [ROLES.HR, ROLES.ADMIN, ROLES.SUPER_ADMIN],
+  },
+  {
     to: "/employees?status=DRAFT",
     label: "Draft Employees",
     icon: "file",
@@ -142,7 +148,7 @@ export default function Sidebar({ role, open, onClose }) {
 
     const currentStatus = new URLSearchParams(location.search).get("status");
 
-    return currentStatus === item.status;
+    return (currentStatus || "") === (item.status || "");
   };
 
   // Main links turn into a white pill; employee sub-links stay subtle.
