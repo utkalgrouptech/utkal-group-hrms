@@ -3,6 +3,8 @@
 HR management system for Utkal Group: employee joining applications, document
 verification, approvals, joining-kit PDFs, attendance, leave, tasks and payroll.
 
+Live site: https://hrms.utkalgroup.in
+
 | Part | Technology | Folder | Local address |
 |---|---|---|---|
 | Web app | React, Vite, Tailwind CSS | `src/` | http://localhost:5173 |
@@ -64,6 +66,13 @@ correction. Only Site HR can submit it, and it is locked after that. The joining
 kit checklist is filled in only by HQ Admin or Super Admin, in Document
 Verification.
 
+### Employee photo
+
+The joining form takes the employee's photo with the computer's camera. It
+starts by itself, switches to a USB webcam when one is plugged in, and lets the
+user choose between cameras or upload a photo file. Browsers allow the camera
+only on `https` or `localhost`.
+
 ## Where things live
 
 | To change | Edit |
@@ -95,9 +104,38 @@ Policy penalties, overtime and leave balances are not calculated automatically.
 Colours are in `tailwind.config.js`, chart colours in `src/components/charts/`,
 and logos in `src/assets/`.
 
-## Before deploying
+## Live site
 
-The API address is fixed to `http://localhost:5000/api` in `src/api/axios.js`.
+The live site runs on one Ubuntu server. Its database is separate from every
+local one: what is entered on one does not appear on the other.
 
-In Settings, notification and company policy choices are saved in the browser only
-and have no effect yet.
+| Part | On the server |
+|---|---|
+| Web app | Built files in `/opt/hrms/web`, served by Caddy |
+| API | `/opt/hrms/server`, run by the `hrms` service on port 5000; Caddy passes `/api` to it |
+| Database | MongoDB 8.0, reachable only from the server itself |
+| https certificate | Obtained and renewed by Caddy (`/etc/caddy/Caddyfile`) |
+| Settings | `/opt/hrms/server/.env` |
+| Uploaded documents | `/opt/hrms/server/uploads` |
+
+Pushing to GitHub does not update the live site. To update it:
+
+1. Build the web app with `VITE_API_URL=/api npm run build`. In PowerShell:
+   `$env:VITE_API_URL='/api'; npm run build; Remove-Item Env:VITE_API_URL`.
+   Without this setting the app looks for the API on the visitor's own computer.
+2. Copy the contents of `dist/` to `/opt/hrms/web`.
+3. If the API changed, copy `server/` to `/opt/hrms/server`, **leaving out**
+   `.env`, `uploads/` and `node_modules/` so the live ones are kept. Then run
+   `npm ci --omit=dev` there and `sudo systemctl restart hrms`.
+4. Check that https://hrms.utkalgroup.in/api/health answers `"status":"OK"`.
+
+`sudo journalctl -u hrms -n 50` shows the API's latest messages.
+
+This repository is public. Never commit `.env` files, passwords, real employee
+details or uploaded documents. Files ending in `.local` are ignored by Git.
+
+## Not finished yet
+
+- The live server has no automatic backups.
+- In Settings, notification and company policy choices are saved in the browser
+  only and have no effect.
