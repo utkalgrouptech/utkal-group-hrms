@@ -3,6 +3,7 @@ const STYLES = {
   Present: "bg-green-50 text-green-800 dark:bg-green-950 dark:text-green-300",
   Active: "bg-green-50 text-green-800 dark:bg-green-950 dark:text-green-300",
   Approved: "bg-green-50 text-green-800 dark:bg-green-950 dark:text-green-300",
+  Verified: "bg-green-50 text-green-800 dark:bg-green-950 dark:text-green-300",
   Paid: "bg-green-50 text-green-800 dark:bg-green-950 dark:text-green-300",
   Done: "bg-green-50 text-green-800 dark:bg-green-950 dark:text-green-300",
   Late: "bg-amber-50 text-amber-800 dark:bg-amber-950 dark:text-amber-300",

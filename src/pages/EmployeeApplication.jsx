@@ -5,6 +5,8 @@ import { COMPANIES, companyName } from "../data/companies";
 import { useEffect, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import api from "../api/axios";
+import EducationCertificate from "../components/employees/EducationCertificate";
+import { EDUCATION_CERTIFICATE } from "../utils/documentLabel";
 import { useAuth, ROLES } from "../context/AuthContext";
 
 const INDIA_STATES = [
@@ -92,6 +94,10 @@ const DOCUMENT_NAMES = [
   "Other Certificate",
 ];
 
+
+// Keeps each education row, and the file chosen in it, together on the page.
+let lastRowKey = 0;
+const newRowKey = () => ++lastRowKey;
 
 const initialForm = {
   personalDetails: {
@@ -427,7 +433,6 @@ export default function EmployeeApplication() {
   const [message, setMessage] = useState("");
   const [employeeId, setEmployeeId] = useState(null);
   const [selectedFiles, setSelectedFiles] = useState({});
-  const [selectedEducationFiles, setSelectedEducationFiles] = useState({});
   const [uploadingDocument, setUploadingDocument] = useState("");
   const [uploadedDocuments, setUploadedDocuments] = useState([]);
   const [signaturePreviewUrl, setSignaturePreviewUrl] = useState("");
@@ -608,6 +613,10 @@ const employeeSignaturePreviewUrl =
 
         setForm({
           ...saved,
+          educationDetails: saved.educationDetails.map((item) => ({
+            ...item,
+            rowKey: newRowKey(),
+          })),
           // Stored as true/false, but the form shows Yes/No.
           languagesKnown: saved.languagesKnown.map((language) => ({
             ...language,
@@ -666,6 +675,11 @@ const getEmployeePayload = () => ({
     ...form.personalDetails,
     name: form.personalDetails.name.trim(),
   },
+
+  // The row key and the chosen file are only for this page.
+  educationDetails: form.educationDetails.map(
+    ({ rowKey, certificateFile, ...education }) => education
+  ),
 
   languagesKnown: form.languagesKnown.map((language) => ({
     ...language,
@@ -786,6 +800,7 @@ const getEmployeePayload = () => ({
       }
 
       await uploadSelectedDocuments(employee._id);
+      await uploadEducationCertificates(employee._id);
 
       setMessage(
         editEmployeeId
@@ -928,22 +943,46 @@ useEffect(() => {
   };
 }, [employeeId, employeeSignatureDocument?._id]);
 
-const handleEducationCertificateUpload = async (index) => {
-  const file = selectedEducationFiles[index];
+// Upload every education certificate that was chosen but not uploaded yet.
+// Returns the education entries, linked to their certificates.
+const uploadEducationCertificates = async (targetEmployeeId) => {
+  const entries = [...form.educationDetails];
 
-  if (!file) {
-    setMessage("Please select an education certificate first.");
-    return;
+  for (const [index, entry] of entries.entries()) {
+    if (!entry.certificateFile) continue;
+
+    const formData = new FormData();
+    formData.append("documentName", EDUCATION_CERTIFICATE);
+    formData.append("educationIndex", String(index));
+    formData.append("document", entry.certificateFile);
+
+    const { data } = await api.post(
+      `/employees/${targetEmployeeId}/documents`,
+      formData
+    );
+
+    entries[index] = {
+      ...entry,
+      certificateFile: null,
+      certificateDocumentId: data.document._id,
+    };
+    setForm((previous) => ({ ...previous, educationDetails: [...entries] }));
+    setUploadedDocuments((previous) => [
+      // The server deletes an unreviewed certificate when it is replaced.
+      ...previous.filter(
+        (doc) =>
+          doc._id !== entry.certificateDocumentId || doc.status !== "UPLOADED"
+      ),
+      data.document,
+    ]);
   }
 
-  const allowedTypes = [
-    "application/pdf",
-    "image/jpeg",
-    "image/png",
-  ];
+  return entries;
+};
 
-  if (!allowedTypes.includes(file.type)) {
-    setMessage("Please select a PDF, JPG, JPEG or PNG file.");
+const handleEducationCertificateUpload = async () => {
+  if (!form.personalDetails.name.trim()) {
+    setMessage("Please enter the employee's full name.");
     return;
   }
 
@@ -952,39 +991,7 @@ const handleEducationCertificateUpload = async (index) => {
     setMessage("");
 
     const employee = await saveEmployeeRecord();
-
-    if (!employee?._id) {
-      throw new Error("Could not save employee details.");
-    }
-
-    const formData = new FormData();
-    formData.append("documentName", "Education Certificate");
-    formData.append("educationIndex", String(index));
-    formData.append("document", file);
-
-    const response = await api.post(
-      `/employees/${employee._id}/documents`,
-      formData
-    );
-
-    setForm((previous) => ({
-      ...previous,
-      educationDetails: previous.educationDetails.map((item, i) =>
-        i === index
-          ? {
-              ...item,
-              certificateFileName: response.data.certificate.fileName,
-              certificateFilePath: response.data.certificate.filePath,
-              certificateUploadedAt: response.data.certificate.uploadedAt,
-            }
-          : item
-      ),
-    }));
-
-    setSelectedEducationFiles((previous) => ({
-      ...previous,
-      [index]: null,
-    }));
+    await uploadEducationCertificates(employee._id);
 
     setMessage("Education certificate uploaded successfully.");
   } catch (error) {
@@ -1011,6 +1018,17 @@ const handleSubmit = async () => {
       return;
     }
 
+    // Certificates belong to an education entry, so save those first.
+    let targetEmployeeId = employeeId;
+    if (form.educationDetails.some((item) => item.certificateFile)) {
+      targetEmployeeId = (await saveEmployeeRecord())._id;
+      const entries = await uploadEducationCertificates(targetEmployeeId);
+      payload.educationDetails = payload.educationDetails.map((item, index) => ({
+        ...item,
+        certificateDocumentId: entries[index].certificateDocumentId,
+      }));
+    }
+
     const formData = new FormData();
 
     formData.append("employeeData", JSON.stringify(payload));
@@ -1029,9 +1047,9 @@ const handleSubmit = async () => {
 
     let response;
 
-    if (employeeId) {
+    if (targetEmployeeId) {
       response = await api.patch(
-        `/employees/${employeeId}/submit-joining`,
+        `/employees/${targetEmployeeId}/submit-joining`,
         formData
       );
     } else {
@@ -1461,9 +1479,9 @@ const handleSubmit = async () => {
             durationOfCourse: "",
             majorSubject: "",
             percentageOfMarks: "",
-            certificateFileName: "",
-            certificateFilePath: "",
-            certificateUploadedAt: null,
+            certificateDocumentId: null,
+            certificateFile: null,
+            rowKey: newRowKey(),
           })
         }
         className="btn-primary !px-4 !py-2.5"
@@ -1480,7 +1498,7 @@ const handleSubmit = async () => {
 
     {form.educationDetails.map((item, index) => (
       <div
-        key={index}
+        key={item.rowKey}
         className="space-y-4 rounded-xl border border-ink-200 dark:border-ink-700 p-4"
       >
         <div className="flex items-center justify-between">
@@ -1520,36 +1538,18 @@ const handleSubmit = async () => {
         </div>
 
         <div className="rounded-lg border border-dashed border-ink-200 dark:border-ink-700 bg-ink-50 dark:bg-ink-800/50 p-4">
-          <label className={labelClass}>
-            Education Certificate
-          </label>
-
-          <input
-            type="file"
-            accept=".pdf,.jpg,.jpeg,.png"
-            className={inputClass}
-            onChange={(event) =>
-              setSelectedEducationFiles((previous) => ({
-                ...previous,
-                [index]: event.target.files?.[0] || null,
-              }))
-            }
+          <EducationCertificate
+            document={uploadedDocuments.find(
+              (doc) => doc._id === item.certificateDocumentId
+            )}
+            file={item.certificateFile}
+            saving={saving}
+            onChoose={(file) => {
+              setMessage("");
+              updateArray("educationDetails", index, "certificateFile", file);
+            }}
+            onUpload={handleEducationCertificateUpload}
           />
-
-          {item.certificateFileName && (
-            <p className="mt-2 text-sm text-green-700 dark:text-green-300">
-              Uploaded: {item.certificateFileName}
-            </p>
-          )}
-
-          <button
-            type="button"
-            disabled={saving || !selectedEducationFiles[index]}
-            onClick={() => handleEducationCertificateUpload(index)}
-            className="btn-outline mt-3"
-          >
-            {saving ? "Uploading..." : "Upload Certificate"}
-          </button>
         </div>
       </div>
     ))}

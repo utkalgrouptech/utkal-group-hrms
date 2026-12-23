@@ -1,5 +1,6 @@
 import Badge from "../ui/Badge";
 import { companyName } from "../../data/companies";
+import { documentLabel } from "../../utils/documentLabel";
 import { getMissingRequiredDocuments } from "../../../server/src/config/requiredDocuments.js";
 
 export const EDITABLE_STATUSES = ["DRAFT", "CORRECTION_REQUIRED"];
@@ -208,7 +209,7 @@ export default function EmployeeDetails({ employee }) {
       <List title="Uploaded documents" items={employee.uploadedDocuments}>
         {(item) => (
           <>
-            <span className="font-medium">{item.documentName}</span>
+            <span className="font-medium">{documentLabel(item, employee.educationDetails)}</span>
             <Badge status={DOCUMENT_STATUS[item.status] || item.status} />
           </>
         )}

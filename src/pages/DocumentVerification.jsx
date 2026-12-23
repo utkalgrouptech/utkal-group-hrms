@@ -4,6 +4,7 @@ import PageHeader from "../components/ui/PageHeader";
 import Notice from "../components/ui/Notice";
 import StatCard from "../components/ui/StatCard";
 import JoiningChecklist from "../components/employees/JoiningChecklist";
+import { documentLabel } from "../utils/documentLabel";
 import api from "../api/axios";
 import { companyName } from "../data/companies";
 import {
@@ -225,7 +226,7 @@ export default function DocumentVerification() {
           await api.patch(
             `/employees/${selectedEmployee._id}/request-correction`,
             {
-              remarks: `${document.documentName}: ${remarks}`,
+              remarks: `${documentLabel(document, selectedEmployee.educationDetails)}: ${remarks}`,
             }
           );
 
@@ -755,7 +756,7 @@ export default function DocumentVerification() {
                         <div className="flex flex-wrap items-start justify-between gap-3">
                           <div className="min-w-0">
                             <p className="break-words text-sm font-semibold text-ink-900 dark:text-white">
-                              {document.documentName}
+                              {documentLabel(document, selectedEmployee.educationDetails)}
                             </p>
 
                             <p className="mt-1 break-all text-xs text-ink-400">

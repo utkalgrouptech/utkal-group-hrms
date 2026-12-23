@@ -416,7 +416,9 @@ Object.entries(updates).forEach(([field, value]) => {
   existingEmployee.set(field, value);
 });
 
+const removedFiles = removeUnlinkedCertificates(existingEmployee);
 const employee = await existingEmployee.save();
+deleteUploadedFiles(removedFiles);
 
     if (!employee) {
       return res.status(404).json({
@@ -1156,6 +1158,28 @@ export const rejectEmployee = async (req, res) => {
 };
 
 
+const EDUCATION_CERTIFICATE = "Education Certificate";
+
+// Drops certificates that were replaced, or whose education entry was removed.
+// Reviewed ones stay as a record. Returns the files to delete after saving.
+const removeUnlinkedCertificates = (employee) => {
+  const linked = employee.educationDetails.map((item) => String(item.certificateDocumentId));
+  const unlinked = employee.uploadedDocuments.filter(
+    (document) =>
+      document.documentName === EDUCATION_CERTIFICATE &&
+      document.status === "UPLOADED" &&
+      !linked.includes(String(document._id))
+  );
+
+  unlinked.forEach((document) => employee.uploadedDocuments.pull({ _id: document._id }));
+  return unlinked.map((document) => document.filePath);
+};
+
+const deleteUploadedFiles = (filePaths) =>
+  filePaths.forEach((filePath) =>
+    fs.rmSync(path.resolve("uploads/employees", path.basename(filePath)), { force: true })
+  );
+
 export const uploadEmployeeDocument = async (req, res) => {
   try {
     const { id } = req.params;
@@ -1225,8 +1249,8 @@ export const uploadEmployeeDocument = async (req, res) => {
 
     const filePath = `uploads/employees/${req.file.filename}`;
 
-    // Education certificate: save inside the selected education entry
-    if (documentName.trim() === "Education Certificate") {
+    // Education certificate: also linked to the selected education entry
+    if (documentName.trim() === EDUCATION_CERTIFICATE) {
       const index = Number(educationIndex);
 
       if (
@@ -1244,22 +1268,36 @@ export const uploadEmployeeDocument = async (req, res) => {
       }
 
       const education = employee.educationDetails[index];
+      const previous = employee.uploadedDocuments.id(education.certificateDocumentId);
 
-      education.certificateFileName = req.file.originalname;
-      education.certificateFilePath = filePath;
-      education.certificateUploadedAt = new Date();
+      if (previous?.status === "VERIFIED") {
+        cleanupFile();
+        return res.status(400).json({
+          success: false,
+          message: "This education certificate is already verified",
+        });
+      }
 
+      employee.uploadedDocuments.push({
+        documentName: EDUCATION_CERTIFICATE,
+        fileName: req.file.originalname,
+        filePath,
+        uploadedAt: new Date(),
+        status: "UPLOADED",
+        remarks: "",
+      });
+      const document = employee.uploadedDocuments[employee.uploadedDocuments.length - 1];
+      education.certificateDocumentId = document._id;
+
+      const replacedFiles = removeUnlinkedCertificates(employee);
       await employee.save();
+      deleteUploadedFiles(replacedFiles);
 
       return res.status(201).json({
         success: true,
         message: "Education certificate uploaded successfully",
         educationIndex: index,
-        certificate: {
-          fileName: education.certificateFileName,
-          filePath: education.certificateFilePath,
-          uploadedAt: education.certificateUploadedAt,
-        },
+        document,
       });
     }
 
@@ -2055,6 +2093,7 @@ export const submitJoiningApplication = async (req, res) => {
 
     const existingId = req.params.id;
     let employee;
+    let removedFiles = [];
 
     if (existingId) {
       if (!mongoose.isValidObjectId(existingId)) {
@@ -2096,6 +2135,7 @@ export const submitJoiningApplication = async (req, res) => {
         }
       });
 
+      removedFiles = removeUnlinkedCertificates(employee);
       employee.uploadedDocuments.push(...uploadedDocuments);
 
       if (employee.status === "CORRECTION_REQUIRED") {
@@ -2136,6 +2176,7 @@ export const submitJoiningApplication = async (req, res) => {
     employee.status = "SUBMITTED";
 
     await employee.save();
+    deleteUploadedFiles(removedFiles);
 
     return res.status(200).json({
       success: true,

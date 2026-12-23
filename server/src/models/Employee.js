@@ -27,17 +27,9 @@ const educationSchema = new Schema(
     majorSubject: String,
     percentageOfMarks: String,
 
-    // Education certificate upload
-    certificateFileName: {
-      type: String,
-      default: "",
-    },
-    certificateFilePath: {
-      type: String,
-      default: "",
-    },
-    certificateUploadedAt: {
-      type: Date,
+    // The certificate's entry in uploadedDocuments
+    certificateDocumentId: {
+      type: Schema.Types.ObjectId,
       default: null,
     },
   },
