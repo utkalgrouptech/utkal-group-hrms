@@ -185,7 +185,7 @@ export default function EmployeePhoto({ employeeId, document: saved, file, disab
               </p>
             )}
 
-            {ready && cameras.length > 1 && (
+            {cameras.length > 1 && (
               <label className="block max-w-sm">
                 <span className="label">Camera</span>
                 <select

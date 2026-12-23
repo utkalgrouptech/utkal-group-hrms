@@ -9,6 +9,21 @@ const listCameras = async () =>
     (device) => device.kind === "videoinput"
   );
 
+// Chrome ignores a camera that is only preferred ("ideal"), so ask for exactly
+// the chosen one. If it is no longer connected, use whichever camera is.
+const openCamera = async (cameraId) => {
+  const size = { width: { ideal: 1280 }, height: { ideal: 960 } };
+  const open = (video) => navigator.mediaDevices.getUserMedia({ video });
+
+  if (!cameraId) return open(size);
+  try {
+    return await open({ ...size, deviceId: { exact: cameraId } });
+  } catch (failure) {
+    if (!["OverconstrainedError", "NotFoundError"].includes(failure.name)) throw failure;
+    return open(size);
+  }
+};
+
 // Opens a camera while `active` and closes it afterwards. A camera that is
 // plugged in takes over by itself; if it is unplugged, another one is used.
 // The browser only offers cameras on https or localhost.
@@ -21,11 +36,12 @@ export default function useCamera(active) {
   const live = useRef(false);
   const known = useRef([]);
 
+  const retry = () => setAttempt((count) => count + 1);
   const chooseCamera = (id) => {
     localStorage.setItem(CAMERA_KEY, id);
     setCameraId(id);
+    retry();
   };
-  const retry = () => setAttempt((count) => count + 1);
 
   const refreshCameras = async () => {
     const found = await listCameras();
@@ -43,7 +59,7 @@ export default function useCamera(active) {
       const added = await refreshCameras();
       // Camera names and ids stay hidden until the browser has allowed access.
       if (added?.deviceId) chooseCamera(added.deviceId);
-      if (added || !live.current) retry();
+      else if (added || !live.current) retry();
     };
 
     refreshCameras();
@@ -63,13 +79,7 @@ export default function useCamera(active) {
 
     const open = async () => {
       try {
-        const next = await navigator.mediaDevices.getUserMedia({
-          video: {
-            width: { ideal: 1280 },
-            height: { ideal: 960 },
-            ...(cameraId && { deviceId: { ideal: cameraId } }),
-          },
-        });
+        const next = await openCamera(cameraId);
         if (cancelled) {
           stop(next);
           return;
