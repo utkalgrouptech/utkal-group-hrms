@@ -2,6 +2,7 @@ import fs from "fs";
 import path from "path";
 import { fileURLToPath } from "url";
 import { companyName } from "../config/companies.js";
+import { dateInWords } from "../utils/dateInWords.js";
 import { NAVY, renderPdf } from "./pdf.js";
 import * as text from "./joiningKitText.js";
 import {
@@ -74,6 +75,7 @@ const buildKit = (data, images) => {
   const parent = val(personal.fatherMotherSpouseName);
   const joined = formatDate(personal.dateOfJoining);
   const place = val(job.siteLocation);
+  const dobWords = dateInWords(personal.dob) || personal.dateOfBirthWords;
 
   const signature = ({ date = joined, ...more } = {}) => () =>
     signatureLine({ image: images.signature, date, place, ...more });
@@ -134,7 +136,7 @@ const buildKit = (data, images) => {
         fields(
           [
             [["Blood Group", personal.bloodGroup]],
-            [["Date of Birth (words)", personal.dateOfBirthWords]],
+            [["Date of Birth (words)", dobWords]],
             [["DOB in Figures", dateBoxes(formatDate(personal.dob))]],
             [["Birth Place", personal.birthPlace], ["State", personal.state]],
             [["Nationality", personal.nationality], ["Religion", personal.religion]],
@@ -241,13 +243,13 @@ const buildKit = (data, images) => {
         heading("Declaration", [0, 24, 0, 6]),
         paragraph(text.DECLARATION),
         paragraph([
-          "I testify that my date of birth as recorded in the Medical Card and the Service Card on the basis of Matriculation Certificate / School Leaving certificate / Medical Examination held on ",
-          BLANK,
-          " is ",
+          text.DOB_DECLARATION[0],
+          fill(formatDate(other.dateOfBirthProofDate)),
+          text.DOB_DECLARATION[1],
           fill(formatDate(personal.dob)),
-          " (in figure) ",
-          fill(personal.dateOfBirthWords),
-          " (in words) and the same is correct. I am bound by this and that the same will not be disputed in future by me.",
+          text.DOB_DECLARATION[2],
+          fill(dobWords),
+          text.DOB_DECLARATION[3],
         ]),
       ],
     },

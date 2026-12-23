@@ -234,6 +234,13 @@ const employeeSchema = new Schema(
   awardsAchievements: String,
   personalEmailAddress: String,
 
+  // Declaration below Other Details; needed before submission
+  dateOfBirthProofDate: Date,
+  declarationAccepted: {
+    type: Boolean,
+    default: false,
+  },
+
   // Page 5 declaration and signatures
   declarationSignature: {
     type: String,

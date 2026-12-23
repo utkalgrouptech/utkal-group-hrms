@@ -614,6 +614,13 @@ export const submitEmployee = async (req, res) => {
       });
     }
 
+    if (!employee.otherDetails?.declarationAccepted) {
+      return res.status(400).json({
+        success: false,
+        message: DECLARATION_REQUIRED,
+      });
+    }
+
     // Validate six mandatory employee documents
     const missingDocuments = getMissingRequiredDocuments(employee);
 
@@ -846,6 +853,13 @@ export const resubmitEmployee = async (req, res) => {
       return res.status(400).json({
         success: false,
         message: "Only employees requiring correction can be resubmitted",
+      });
+    }
+
+    if (!employee.otherDetails?.declarationAccepted) {
+      return res.status(400).json({
+        success: false,
+        message: DECLARATION_REQUIRED,
       });
     }
 
@@ -1159,6 +1173,8 @@ export const rejectEmployee = async (req, res) => {
 
 
 const EDUCATION_CERTIFICATE = "Education Certificate";
+const DECLARATION_REQUIRED =
+  "Please confirm the employee's declaration in Other Details before submission";
 
 // Drops certificates that were replaced, or whose education entry was removed.
 // Reviewed ones stay as a record. Returns the files to delete after saving.
@@ -2155,6 +2171,15 @@ export const submitJoiningApplication = async (req, res) => {
         ...safeEmployeeData,
         uploadedDocuments,
         createdBy: req.admin._id,
+      });
+    }
+
+    if (!employee.otherDetails?.declarationAccepted) {
+      cleanupFiles();
+
+      return res.status(400).json({
+        success: false,
+        message: DECLARATION_REQUIRED,
       });
     }
 

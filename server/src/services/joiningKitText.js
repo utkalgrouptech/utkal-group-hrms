@@ -40,6 +40,15 @@ export const ASSETS = [
 export const DECLARATION =
   "I declare that the information furnished above is correct to the best of my knowledge and belief. In case the information is found to be wholly or partially incorrect, I shall be liable for disciplinary action.";
 
+// Printed around: the certificate or examination date, the date of birth in
+// figures, and the date of birth in words.
+export const DOB_DECLARATION = [
+  "I testify that my date of birth as recorded in the Medical Card and the Service Card on the basis of Matriculation Certificate / School Leaving certificate / Medical Examination held on ",
+  " is ",
+  " (in figure) ",
+  " (in words) and the same is correct. I am bound by this and that the same will not be disputed in future by me.",
+];
+
 // Each section: [heading, items]. An item is text, or [text, sub-items].
 // Each group is one page of the original.
 export const TERMS = [

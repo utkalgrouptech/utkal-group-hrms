@@ -6,6 +6,8 @@ import { useEffect, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import api from "../api/axios";
 import EducationCertificate from "../components/employees/EducationCertificate";
+import OtherDetailsDeclaration from "../components/employees/OtherDetailsDeclaration";
+import { dateInWords } from "../../server/src/utils/dateInWords.js";
 import { EDUCATION_CERTIFICATE } from "../utils/documentLabel";
 import { useAuth, ROLES } from "../context/AuthContext";
 
@@ -142,6 +144,8 @@ const initialForm = {
     hobbiesInterests: "",
     awardsAchievements: "",
     personalEmailAddress: "",
+    dateOfBirthProofDate: "",
+    declarationAccepted: false,
   },
   employmentDetails: {
     company: "",
@@ -431,6 +435,7 @@ export default function EmployeeApplication() {
   const [saving, setSaving] = useState(false);
   const [restoringDraft, setRestoringDraft] = useState(true);
   const [message, setMessage] = useState("");
+  const [declarationMissing, setDeclarationMissing] = useState(false);
   const [employeeId, setEmployeeId] = useState(null);
   const [selectedFiles, setSelectedFiles] = useState({});
   const [uploadingDocument, setUploadingDocument] = useState("");
@@ -674,6 +679,7 @@ const getEmployeePayload = () => ({
   personalDetails: {
     ...form.personalDetails,
     name: form.personalDetails.name.trim(),
+    dateOfBirthWords: dateInWords(form.personalDetails.dob),
   },
 
   // The row key and the chosen file are only for this page.
@@ -1018,6 +1024,15 @@ const handleSubmit = async () => {
       return;
     }
 
+    if (!payload.otherDetails.declarationAccepted) {
+      setMessage("Please confirm the employee's declaration in Other Details.");
+      setDeclarationMissing(true);
+      document
+        .getElementById("other-details-declaration")
+        .scrollIntoView({ block: "center" });
+      return;
+    }
+
     // Certificates belong to an education entry, so save those first.
     let targetEmployeeId = employeeId;
     if (form.educationDetails.some((item) => item.certificateFile)) {
@@ -1274,19 +1289,17 @@ const handleSubmit = async () => {
           />
 
           <Field
-            label="Date of Birth (in words)"
-            value={form.personalDetails.dateOfBirthWords}
-            onChange={(v) =>
-              updateSection("personalDetails", "dateOfBirthWords", v)
-            }
-            placeholder="Example: Fifteenth August Two Thousand"
-          />
-
-          <Field
             label="Date of Birth"
             type="date"
             value={form.personalDetails.dob}
             onChange={(v) => updateSection("personalDetails", "dob", v)}
+          />
+
+          <Field
+            label="Date of Birth (in words)"
+            value={dateInWords(form.personalDetails.dob)}
+            disabled
+            placeholder="Filled in from the date of birth"
           />
 
           <Field
@@ -1923,6 +1936,13 @@ const handleSubmit = async () => {
       }
     />
   </div>
+
+  <OtherDetailsDeclaration
+    dob={form.personalDetails.dob}
+    details={form.otherDetails}
+    showError={declarationMissing && !form.otherDetails.declarationAccepted}
+    onChange={(field, value) => updateSection("otherDetails", field, value)}
+  />
 </Section>
 
 

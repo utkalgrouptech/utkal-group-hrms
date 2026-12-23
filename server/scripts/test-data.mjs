@@ -16,6 +16,7 @@ import mongoose from "mongoose";
 import { COMPANIES } from "../src/config/companies.js";
 import { REQUIRED_EMPLOYEE_DOCUMENTS } from "../src/config/requiredDocuments.js";
 import { generateJoiningKitPdf } from "../src/services/joiningKitService.js";
+import { dateInWords } from "../src/utils/dateInWords.js";
 import { todayIST } from "../src/utils/dates.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -74,16 +75,6 @@ const chance = (text) => {
   for (const letter of text) hash = Math.imul(hash ^ letter.charCodeAt(0), 16777619);
   hash = Math.imul(hash ^ (hash >>> 15), 2246822507);
   return ((hash ^ (hash >>> 13)) >>> 0) / 4294967296;
-};
-
-const ONES = " One Two Three Four Five Six Seven Eight Nine Ten Eleven Twelve Thirteen Fourteen Fifteen Sixteen Seventeen Eighteen Nineteen".split(" ");
-const TENS = "  Twenty Thirty Forty Fifty Sixty Seventy Eighty Ninety".split(" ");
-const DAYS = " First Second Third Fourth Fifth Sixth Seventh Eighth Ninth Tenth Eleventh Twelfth Thirteenth Fourteenth Fifteenth Sixteenth Seventeenth Eighteenth Nineteenth Twentieth".split(" ");
-const MONTHS = "January February March April May June July August September October November December".split(" ");
-const words = (n) => (n < 20 ? ONES[n] : `${TENS[Math.floor(n / 10)]} ${ONES[n % 10]}`.trim());
-const dateInWords = (date) => {
-  const [year, month, day] = date.split("-").map(Number);
-  return `${DAYS[day]} ${MONTHS[month - 1]} Nineteen ${words(year - 1900)}`;
 };
 
 // ---------- the test people ----------
@@ -210,6 +201,7 @@ const joiningForm = (person, site) => {
       hobbiesInterests: ["Cricket", "Reading", "Music", "Gardening"][index % 4],
       awardsAchievements: index % 5 === 0 ? "Best Employee award" : "",
       personalEmailAddress: `test.employee${index}@example.com`,
+      declarationAccepted: true,
     },
     employmentDetails: { ...site, joinedAt: joined, designation, siteLocation: town[0], offerLetterDate: addDays(joined, -10), offerLetterAcceptance: true },
     policyAcceptance: { termsAndConditions: true, leavePolicy: true, dutyAndOvertimePolicy: true, penaltiesAndPunishmentPolicy: true, acceptanceDate: joined, penaltiesDate: joined },

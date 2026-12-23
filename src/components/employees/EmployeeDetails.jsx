@@ -135,6 +135,8 @@ export default function EmployeeDetails({ employee }) {
           ["Personal email", other.personalEmailAddress],
           ["Hobbies and interests", other.hobbiesInterests],
           ["Awards and achievements", other.awardsAchievements],
+          ["Declaration accepted", other.declarationAccepted && "Yes"],
+          ["Date of birth proof held on", formatDate(other.dateOfBirthProofDate)],
         ]}
       />
 
