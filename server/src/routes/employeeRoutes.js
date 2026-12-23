@@ -19,6 +19,7 @@ import {
       downloadEmployeeDocument,
       previewEmployeeDocument,
       updateEmployeeDocumentStatus,
+      updateJoiningChecklist,
       deleteEmployeeDocument,
       getEmployeeDocumentSummary,
        submitJoiningApplication,
@@ -27,6 +28,7 @@ import {
 } from "../controllers/employeeController.js";
 import authMiddleware from "../middleware/authMiddleware.js";
 import employeeAccessMiddleware from "../middleware/employeeAccessMiddleware.js";
+import { requireHQ } from "../utils/http.js";
 
 const router = express.Router();
 
@@ -55,6 +57,8 @@ router.patch("/:id/verify", verifyEmployee);
 router.patch("/:id/request-correction", requestEmployeeCorrection);
 
 router.patch("/:id/resubmit", resubmitEmployee);
+
+router.patch("/:id/checklist", requireHQ, updateJoiningChecklist);
 
 router.patch("/:id/approve", approveEmployee);
 

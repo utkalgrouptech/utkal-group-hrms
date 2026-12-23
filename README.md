@@ -35,6 +35,22 @@ On Windows, `start-local.cmd` starts all three. It expects MongoDB in
 - **Employee IDs:** formats for every company are created when the server starts.
   Change them under Settings.
 
+### Test records
+
+With the app running, `npm run test-data:add` inside `server/` creates sample
+employees, attendance, leave, tasks and payslips for every company, plus one Site
+HR login each. `npm run test-data:remove` deletes only those records. It works
+only with a database on this computer, and reads the logins it needs from
+`server/.env` (see the top of `server/scripts/test-data.mjs`).
+
+To test with **the same data as everyone else**, set `MONGODB_URI`,
+`DEV_ADMIN_EMAIL`, `DEV_ADMIN_PASSWORD` and `TEST_HR_PASSWORD` in `server/.env`
+and run `npm run test-data:load` inside `server/` on an empty database. The
+Super Admin gets the first password; `test.admin@utkalgroup.in` and every
+`test.hr…` login get the second. After changing the test records,
+`npm run test-data:save` updates the shared copy (`server/scripts/test-data.json`).
+The people in it are invented; never add real employees to it.
+
 ## Roles
 
 | Role | Access |
@@ -44,7 +60,9 @@ On Windows, `start-local.cmd` starts all three. It expects MongoDB in
 | Site HR | Only employees at the assigned company and site. |
 
 All three can edit an employee while the application is a draft or needs
-correction. Only Site HR can submit it, and it is locked after that.
+correction. Only Site HR can submit it, and it is locked after that. The joining
+kit checklist is filled in only by HQ Admin or Super Admin, in Document
+Verification.
 
 ## Where things live
 
@@ -54,6 +72,7 @@ correction. Only Site HR can submit it, and it is locked after that.
 | Documents required to join | `server/src/config/requiredDocuments.js` |
 | PF and ESI rates | `server/src/config/payrollRules.js` |
 | Joining-kit wording | `server/src/services/joiningKitText.js` |
+| Joining-kit look (colours, header, tables) | `server/src/services/joiningKitLayout.js` |
 
 The joining kit is drawn directly as a PDF; no other software is needed. Its
 wording was copied from `server/templates/Utkal-Joining-Kit-Template.docx`,

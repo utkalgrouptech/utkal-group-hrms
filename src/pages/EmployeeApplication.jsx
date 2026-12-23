@@ -93,31 +93,6 @@ const DOCUMENT_NAMES = [
 ];
 
 
-const CHECKLIST = [
-  ["joiningForm", "Joining Form"],
-  ["employeeDetailsServiceRecord", "Employee Details & Service Record"],
-  ["termsAndConditionAcceptance", "Terms & Condition Acceptance"],
-  ["annexure1", "Annexure-1"],
-  ["penaltiesAndPunishmentAcceptance", "Penalties & Punishment Policy Acceptance"],
-  ["ppeAndUniformAcceptance", "PPE & Uniform Acceptance"],
-  ["acceptanceOfPolicies", "Acceptance of Policies"],
-  ["exitForm", "Exit Form"],
-  ["employeeDocuments", "Employee Documents"],
-  ["aadhaarCardCopy", "Aadhaar Card Copy"],
-  ["panCardCopy", "PAN Card Copy"],
-  ["passportPhotographs", "Passport Size Photographs - 4"],
-  ["bankDetailProof", "Bank Detail Proof"],
-  ["educationCertificateCopy", "Education Certificate"],
-  ["medicalFitnessCertificate", "Medical Fitness Certificate"],
-  ["policeVerification", "Police Verification"],
-  ["selfDeclaration", "Self Declaration Form (Hand Written)"],
-  ["offerLetterAcceptanceCopy", "Offer Letter Acceptance"],
-  ["inductionRegistrationFeeStructure", "Induction / Registration Fee Structure"],
-  ["salaryBreakupSheet", "Salary Breakup Sheet"],
-  ["annexureDetails", "Annexure Details"],
-  ["leaveCriteria", "Leave Criteria"],
-];
-
 const initialForm = {
   personalDetails: {
     name: "",
@@ -171,7 +146,6 @@ const initialForm = {
     offerLetterDate: "",
     offerLetterAcceptance: false,
   },
-  joiningChecklist: Object.fromEntries(CHECKLIST.map(([key]) => [key, null])),
   policyAcceptance: {
     termsAndConditions: false,
     leavePolicy: false,
@@ -2103,64 +2077,6 @@ const handleSubmit = async () => {
   <div id="joining-kit-print">   
 <Section number="10" title="Joining Kit">
   <div className="space-y-3">
-
-    {/* Checklist on page 1 of the joining kit */}
-    <div className="overflow-hidden rounded-xl border border-ink-200 dark:border-ink-700">
-      <button
-        type="button"
-        onClick={() =>
-          setOpenJoiningSection(
-            openJoiningSection === "checklist" ? null : "checklist"
-          )
-        }
-        className="flex w-full items-center justify-between bg-ink-50 dark:bg-ink-800/50 p-4 text-left hover:bg-brand-50 dark:hover:bg-ink-800"
-      >
-        <span className="font-semibold text-ink-800 dark:text-ink-100">
-          Joining Kit Checklist
-        </span>
-        <span className="text-xl">
-          {openJoiningSection === "checklist" ? "−" : "+"}
-        </span>
-      </button>
-
-      {(openJoiningSection === "checklist" || isPrintMode) && (
-        <ol className="grid grid-cols-1 gap-x-8 border-t border-ink-200 p-4 dark:border-ink-700 md:grid-cols-2">
-          {CHECKLIST.map(([key, label], index) => (
-            <li
-              key={key}
-              className="flex items-center justify-between gap-4 border-b border-ink-100 py-2.5 text-sm text-ink-700 dark:border-ink-800 dark:text-ink-200"
-            >
-              <span>
-                {index + 1}. {label}
-              </span>
-              <span
-                role="radiogroup"
-                aria-label={label}
-                className="flex shrink-0 gap-4"
-              >
-                {[true, false].map((answer) => (
-                  <label
-                    key={String(answer)}
-                    className="flex cursor-pointer items-center gap-1.5"
-                  >
-                    <input
-                      type="radio"
-                      name={`checklist-${key}`}
-                      checked={form.joiningChecklist[key] === answer}
-                      onChange={() =>
-                        updateSection("joiningChecklist", key, answer)
-                      }
-                      className="h-4 w-4 accent-brand-600"
-                    />
-                    {answer ? "Yes" : "No"}
-                  </label>
-                ))}
-              </span>
-            </li>
-          ))}
-        </ol>
-      )}
-    </div>
 
     {/* Acceptance of Terms & Conditions */}
     <div className="overflow-hidden rounded-xl border border-ink-200 dark:border-ink-700">

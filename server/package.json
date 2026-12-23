@@ -5,9 +5,14 @@
   "type": "module",
   "scripts": {
     "start": "node src/server.js",
-    "dev": "nodemon src/server.js"
+    "dev": "nodemon src/server.js",
+    "test-data:add": "node scripts/test-data.mjs add",
+    "test-data:remove": "node scripts/test-data.mjs remove",
+    "test-data:save": "node scripts/test-data.mjs save",
+    "test-data:load": "node scripts/test-data.mjs load"
   },
   "dependencies": {
+    "@fontsource/poppins": "^5.3.1",
     "bcryptjs": "^2.4.3",
     "cors": "^2.8.5",
     "dotenv": "^16.4.5",

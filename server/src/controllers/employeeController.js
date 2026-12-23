@@ -8,6 +8,8 @@ import {
   normalizeDocumentName,
   getMissingRequiredDocuments,
 } from "../config/requiredDocuments.js";
+import { CHECKLIST } from "../services/joiningKitText.js";
+import { HttpError, handle } from "../utils/http.js";
 import EmployeeCodeConfig from "../models/EmployeeCodeConfig.js";
 import {
   createJoiningKitBuffer,
@@ -59,7 +61,6 @@ export const createEmployee = async (req, res) => {
       "familyDetails",
       "otherDetails",
       "employmentDetails",
-      "joiningChecklist",
       "policyAcceptance",
       "assetsIssued",
       "assetDeclaration",
@@ -327,7 +328,6 @@ export const updateEmployee = async (req, res) => {
       "familyDetails",
       "otherDetails",
       "employmentDetails",
-      "joiningChecklist",
       
       "policyAcceptance",
       "assetsIssued",
@@ -1512,6 +1512,47 @@ export const previewEmployeeDocument = async (req, res) => {
 };
 
 
+// Joining kit checklist: filled in by HQ, from verification onwards.
+// Body: { itemKey: true | false, ... }
+export const updateJoiningChecklist = handle(async (req, res) => {
+  if (!mongoose.isValidObjectId(req.params.id)) {
+    throw new HttpError(400, "Invalid employee ID");
+  }
+
+  const keys = CHECKLIST.map(([, key]) => key);
+  const answers = Object.entries(req.body || {});
+
+  if (
+    answers.length === 0 ||
+    !answers.every(([key, answer]) => keys.includes(key) && typeof answer === "boolean")
+  ) {
+    throw new HttpError(400, "Please answer Yes or No for a checklist item");
+  }
+
+  const employee = await Employee.findOneAndUpdate(
+    {
+      _id: req.params.id,
+      isActive: true,
+      status: { $in: ["UNDER_VERIFICATION", "APPROVED"] },
+    },
+    {
+      $set: Object.fromEntries(
+        answers.map(([key, answer]) => [`joiningChecklist.${key}`, answer])
+      ),
+    },
+    { new: true }
+  );
+
+  if (!employee) {
+    throw new HttpError(
+      409,
+      "The checklist can be filled in once verification has started"
+    );
+  }
+
+  res.json({ success: true, joiningChecklist: employee.joiningChecklist });
+});
+
 export const updateEmployeeDocumentStatus = async (req, res) => {
   try {
     const { id, documentId } = req.params;
@@ -1923,7 +1964,6 @@ export const submitJoiningApplication = async (req, res) => {
       "familyDetails",
       "otherDetails",
       "employmentDetails",
-      "joiningChecklist",
       "policyAcceptance",
       "assetsIssued",
       "assetDeclaration",

@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 import PageHeader from "../components/ui/PageHeader";
 import Notice from "../components/ui/Notice";
 import StatCard from "../components/ui/StatCard";
+import JoiningChecklist from "../components/employees/JoiningChecklist";
 import api from "../api/axios";
 import { companyName } from "../data/companies";
 import {
@@ -258,6 +259,29 @@ export default function DocumentVerification() {
       );
     } finally {
       setActionLoading(false);
+    }
+  };
+
+  const saveChecklistAnswer = async (key, answer) => {
+    const employeeId = selectedEmployee._id;
+    const withAnswer = (employee) =>
+      employee?._id === employeeId
+        ? {
+            ...employee,
+            joiningChecklist: { ...employee.joiningChecklist, [key]: answer },
+          }
+        : employee;
+
+    try {
+      setError("");
+      await api.patch(`/employees/${employeeId}/checklist`, { [key]: answer });
+      setEmployees((list) => list.map(withAnswer));
+      setSelectedEmployee(withAnswer);
+    } catch (err) {
+      setError(
+        err.response?.data?.message ||
+          "Unable to save the joining kit checklist."
+      );
     }
   };
 
@@ -857,6 +881,15 @@ export default function DocumentVerification() {
                 )}
               </div>
 
+              {["UNDER_VERIFICATION", "APPROVED"].includes(
+                selectedEmployee.status
+              ) && (
+                <JoiningChecklist
+                  answers={selectedEmployee.joiningChecklist}
+                  onAnswer={saveChecklistAnswer}
+                />
+              )}
+
               {selectedEmployee.status === "UNDER_VERIFICATION" && (
                 <div className="rounded-lg border border-green-200 bg-green-50 p-4 dark:border-green-900 dark:bg-green-950/30">
                   <h3 className="text-sm font-semibold text-green-800 dark:text-green-300">
@@ -876,7 +909,7 @@ export default function DocumentVerification() {
                       type="button"
                       onClick={handleApprove}
                       disabled={actionLoading || documentsLoading}
-                      className="mt-3 rounded-lg bg-green-600 px-4 py-2 text-sm font-semibold text-white hover:bg-green-700 disabled:cursor-not-allowed disabled:opacity-50"
+                      className="mt-3 rounded-lg bg-green-700 px-4 py-2 text-sm font-semibold text-white hover:bg-green-800 disabled:cursor-not-allowed disabled:opacity-50"
                     >
                       {actionLoading ? "Approving..." : "Approve Employee"}
                     </button>
