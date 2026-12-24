@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import api from "../api/axios";
 import EmployeePhoto from "../components/employees/EmployeePhoto";
+import EmployeeSignature from "../components/employees/EmployeeSignature";
 import EducationCertificate from "../components/employees/EducationCertificate";
 import OtherDetailsDeclaration from "../components/employees/OtherDetailsDeclaration";
 import { dateInWords } from "../../server/src/utils/dateInWords.js";
@@ -76,8 +77,10 @@ const ASSET_PRODUCTS = [
 ];
 
 
-// Taken with the camera in its own section.
+// Taken with the camera and the signature pad, in their own sections.
 const PHOTOGRAPH = "Photograph";
+const SIGNATURE = "Employee Signature";
+const CAPTURED_DOCUMENTS = [PHOTOGRAPH, SIGNATURE];
 
 const REQUIRED_DOCUMENT_NAMES = [
   "Aadhaar Front",
@@ -85,7 +88,7 @@ const REQUIRED_DOCUMENT_NAMES = [
   PHOTOGRAPH,
   "Bank Details",
   "Self Declaration",
-  "Employee Signature",
+  SIGNATURE,
 ];
 
 const DOCUMENT_NAMES = [
@@ -453,7 +456,7 @@ const [localSignaturePreviewUrl, setLocalSignaturePreviewUrl] =
   useState("");
 
 useEffect(() => {
-  const signatureFile = selectedFiles["Employee Signature"];
+  const signatureFile = selectedFiles[SIGNATURE];
 
   if (!signatureFile || !signatureFile.type.startsWith("image/")) {
     setLocalSignaturePreviewUrl("");
@@ -467,7 +470,7 @@ useEffect(() => {
   return () => {
     URL.revokeObjectURL(previewUrl);
   };
-}, [selectedFiles["Employee Signature"]]);
+}, [selectedFiles[SIGNATURE]]);
 
 const employeeSignaturePreviewUrl =
   localSignaturePreviewUrl || signaturePreviewUrl;
@@ -756,8 +759,9 @@ const getEmployeePayload = () => ({
           ["UPLOADED", "VERIFIED"].includes(doc.status)
       );
 
-      // A new photo replaces the saved one.
-      if (alreadyUploaded && documentName !== PHOTOGRAPH) continue;
+      // A new photo or signature replaces the saved one.
+      const replaces = CAPTURED_DOCUMENTS.includes(documentName);
+      if (alreadyUploaded && !replaces) continue;
 
       const formData = new FormData();
       formData.append("documentName", documentName);
@@ -770,11 +774,11 @@ const getEmployeePayload = () => ({
 
       if (response.data?.document) {
         setUploadedDocuments((previous) => [
-          // The server deletes an unreviewed photo when it is replaced.
+          // The server deletes the unreviewed one that was replaced.
           ...previous.filter(
             (doc) =>
-              documentName !== PHOTOGRAPH ||
-              doc.documentName !== PHOTOGRAPH ||
+              !replaces ||
+              doc.documentName !== documentName ||
               doc.status !== "UPLOADED"
           ),
           response.data.document,
@@ -913,9 +917,9 @@ const handleDocumentUpload = async (documentName) => {
 };
 
 
-  const employeeSignatureDocument = uploadedDocuments.find(
+  const employeeSignatureDocument = uploadedDocuments.findLast(
   (doc) =>
-    doc.documentName === "Employee Signature" &&
+    doc.documentName === SIGNATURE &&
     ["UPLOADED", "VERIFIED"].includes(doc.status)
 );
 
@@ -937,7 +941,8 @@ useEffect(() => {
         }
       );
 
-      if (cancelled) return;
+      // An older signature may be a PDF, which cannot be shown here.
+      if (cancelled || !response.data.type.startsWith("image/")) return;
 
       objectUrl = URL.createObjectURL(response.data);
       setSignaturePreviewUrl(objectUrl);
@@ -1974,12 +1979,12 @@ const handleSubmit = async () => {
     <p className="mt-1 text-xs text-brand-800 dark:text-ink-100">
       You can save an incomplete application as Draft. All required
       documents must be attached before submission. The photograph is taken
-      in section 10 below.
+      in section 10 and the employee signs in section 11, both below.
     </p>
   </div>
 
   <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-    {DOCUMENT_NAMES.filter((name) => name !== PHOTOGRAPH).map((documentName) => {
+    {DOCUMENT_NAMES.filter((name) => !CAPTURED_DOCUMENTS.includes(name)).map((documentName) => {
       const existing = uploadedDocuments.filter(
         (doc) => doc.documentName === documentName
       );
@@ -2122,8 +2127,22 @@ const handleSubmit = async () => {
   />
 </Section>
 
+<Section number="11" title="Employee Signature">
+  <EmployeeSignature
+    document={uploadedDocuments.findLast(
+      (doc) => doc.documentName === SIGNATURE
+    )}
+    file={selectedFiles[SIGNATURE]}
+    imageUrl={employeeSignaturePreviewUrl}
+    disabled={saving}
+    onChange={(file) =>
+      setSelectedFiles((previous) => ({ ...previous, [SIGNATURE]: file }))
+    }
+  />
+</Section>
+
   <div id="joining-kit-print">   
-<Section number="11" title="Joining Kit">
+<Section number="12" title="Joining Kit">
   <div className="space-y-3">
 
     {/* Acceptance of Terms & Conditions */}
@@ -2247,7 +2266,7 @@ const handleSubmit = async () => {
     />
   ) : (
     <p className="text-xs text-ink-500 dark:text-ink-300">
-      Upload Employee Signature in Section 9.
+      The employee signs in section 11 above.
     </p>
   )}
 
@@ -2319,7 +2338,7 @@ const handleSubmit = async () => {
     />
   ) : (
     <p className="text-xs text-ink-500 dark:text-ink-300">
-      Upload Employee Signature in Section 9.
+      The employee signs in section 11 above.
     </p>
   )}
 
@@ -2396,7 +2415,7 @@ const handleSubmit = async () => {
     />
   ) : (
     <p className="text-xs text-ink-500 dark:text-ink-300">
-      Upload Employee Signature in Section 9.
+      The employee signs in section 11 above.
     </p>
   )}
 
@@ -2563,7 +2582,7 @@ const handleSubmit = async () => {
               />
             ) : (
               <p className="text-xs text-ink-500 dark:text-ink-300">
-                Upload Employee Signature in Section 9.
+                The employee signs in section 11 above.
               </p>
             )}
           </div>
@@ -2777,7 +2796,7 @@ const handleSubmit = async () => {
   />
 ) : (
   <p className="text-xs text-ink-500 dark:text-ink-300">
-    Upload Employee Signature in Section 9.
+    The employee signs in section 11 above.
   </p>
 )}
         </div>
@@ -2993,7 +3012,7 @@ const handleSubmit = async () => {
   />
 ) : (
   <p className="text-xs text-ink-500 dark:text-ink-300">
-    Upload Employee Signature in Section 9.
+    The employee signs in section 11 above.
   </p>
 )}
 
@@ -3212,7 +3231,7 @@ const handleSubmit = async () => {
   />
 ) : (
   <p className="text-xs text-ink-500 dark:text-ink-300">
-    Upload Employee Signature in Section 9.
+    The employee signs in section 11 above.
   </p>
 )}
         </div>

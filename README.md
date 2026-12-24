@@ -73,6 +73,13 @@ starts by itself, switches to a USB webcam when one is plugged in, and lets the
 user choose between cameras or upload a photo file. Browsers allow the camera
 only on `https` or `localhost`.
 
+### Employee signature
+
+The employee signs on the joining form with a finger, pen, mouse or USB pen
+tablet, or HR uploads a picture of the signature. It is saved as the "Employee
+Signature" document and printed on the joining kit. A new signature replaces
+the last one until HQ verifies it.
+
 ## Where things live
 
 | To change | Edit |

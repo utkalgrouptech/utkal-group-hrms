@@ -111,7 +111,7 @@ export default function Settings() {
           >
             <span
               className={`absolute left-0 top-0.5 h-5 w-5 rounded-full bg-white shadow transition-transform ${
-                theme === "dark" ? "tranink-x-5" : "tranink-x-0.5"
+                theme === "dark" ? "translate-x-5" : "translate-x-0.5"
               }`}
             />
           </button>
@@ -231,7 +231,7 @@ function ToggleRow({ label, desc, checked, onChange }) {
       >
         <span
           className={`absolute left-0 top-0.5 h-5 w-5 rounded-full bg-white shadow transition-transform ${
-            checked ? "tranink-x-5" : "tranink-x-0.5"
+            checked ? "translate-x-5" : "translate-x-0.5"
           }`}
         />
       </button>

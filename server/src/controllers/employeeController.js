@@ -1192,20 +1192,29 @@ const removeUnlinkedCertificates = (employee) => {
   return unlinked.map((document) => document.filePath);
 };
 
-const PHOTOGRAPH = "Photograph";
-const PHOTO_VERIFIED = "This employee's photograph is already verified";
+// Taken on the joining form with the camera and the signature pad. A new one
+// replaces the last, until HQ has verified it.
+const CAPTURED_DOCUMENTS = ["Photograph", "Employee Signature"];
 
-const hasVerifiedPhoto = (employee) =>
-  employee.uploadedDocuments.some(
-    (document) => document.documentName === PHOTOGRAPH && document.status === "VERIFIED"
+// Error message if one of these names is already verified for the employee.
+const verifiedCaptureError = (employee, documentNames) => {
+  const verified = employee.uploadedDocuments.find(
+    ({ documentName, status }) =>
+      status === "VERIFIED" &&
+      CAPTURED_DOCUMENTS.includes(documentName) &&
+      documentNames.includes(documentName)
   );
+  return verified && `${verified.documentName} is already verified and cannot be changed`;
+};
 
-// Keeps only the newest photo that HQ has not reviewed yet.
+// Keeps only the newest photo and signature that HQ has not reviewed yet.
 // Returns the files to delete after saving.
-const removeReplacedPhotos = (employee) => {
-  const replaced = employee.uploadedDocuments
-    .filter((document) => document.documentName === PHOTOGRAPH && document.status === "UPLOADED")
-    .slice(0, -1);
+const removeReplacedCaptures = (employee) => {
+  const replaced = CAPTURED_DOCUMENTS.flatMap((name) =>
+    employee.uploadedDocuments
+      .filter((document) => document.documentName === name && document.status === "UPLOADED")
+      .slice(0, -1)
+  );
 
   replaced.forEach((document) => employee.uploadedDocuments.pull({ _id: document._id }));
   return replaced.map((document) => document.filePath);
@@ -1337,11 +1346,12 @@ export const uploadEmployeeDocument = async (req, res) => {
       });
     }
 
-    if (documentName.trim() === PHOTOGRAPH && hasVerifiedPhoto(employee)) {
+    const verifiedError = verifiedCaptureError(employee, [documentName.trim()]);
+    if (verifiedError) {
       cleanupFile();
       return res.status(400).json({
         success: false,
-        message: PHOTO_VERIFIED,
+        message: verifiedError,
       });
     }
 
@@ -1355,9 +1365,9 @@ export const uploadEmployeeDocument = async (req, res) => {
       remarks: "",
     });
 
-    const replacedPhotos = removeReplacedPhotos(employee);
+    const replacedFiles = removeReplacedCaptures(employee);
     await employee.save();
-    deleteUploadedFiles(replacedPhotos);
+    deleteUploadedFiles(replacedFiles);
 
     return res.status(201).json({
       success: true,
@@ -1543,7 +1553,7 @@ export const previewEmployeeDocument = async (req, res) => {
       });
     }
 
-    if (!["Employee Signature", PHOTOGRAPH].includes(document.documentName)) {
+    if (!CAPTURED_DOCUMENTS.includes(document.documentName)) {
       return res.status(403).json({
         success: false,
         message: "Only the photograph and employee signature can be previewed",
@@ -2175,15 +2185,16 @@ export const submitJoiningApplication = async (req, res) => {
         });
       }
 
-      if (
-        uploadedDocuments.some((doc) => doc.documentName === PHOTOGRAPH) &&
-        hasVerifiedPhoto(employee)
-      ) {
+      const verifiedError = verifiedCaptureError(
+        employee,
+        uploadedDocuments.map((doc) => doc.documentName)
+      );
+      if (verifiedError) {
         cleanupFiles();
 
         return res.status(400).json({
           success: false,
-          message: PHOTO_VERIFIED,
+          message: verifiedError,
         });
       }
 
@@ -2195,7 +2206,7 @@ export const submitJoiningApplication = async (req, res) => {
 
       removedFiles = removeUnlinkedCertificates(employee);
       employee.uploadedDocuments.push(...uploadedDocuments);
-      removedFiles.push(...removeReplacedPhotos(employee));
+      removedFiles.push(...removeReplacedCaptures(employee));
 
       if (employee.status === "CORRECTION_REQUIRED") {
         employee.resubmittedBy = req.admin._id;
