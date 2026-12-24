@@ -8,6 +8,14 @@ import { useAuth, ROLES } from "../context/AuthContext";
 
 import { COMPANIES, companyName } from "../data/companies";
 
+const EMPTY_EDIT = {
+  name: "",
+  email: "",
+  password: "",
+  assignedCompany: "",
+  assignedSite: "",
+};
+
 export default function AdminManagement() {
   const { user } = useAuth();
 
@@ -22,14 +30,13 @@ export default function AdminManagement() {
 
   // Edit account states
   const [editingAdmin, setEditingAdmin] = useState(null);
-  const [editForm, setEditForm] = useState({
-    name: "",
-    password: "",
-  });
+  const [editForm, setEditForm] = useState(EMPTY_EDIT);
   const [editSubmitting, setEditSubmitting] = useState(false);
   const [editError, setEditError] = useState("");
   const [editSuccess, setEditSuccess] = useState("");
   const [showEditPassword, setShowEditPassword] = useState(false);
+  const [togglingId, setTogglingId] = useState("");
+  const [listMessage, setListMessage] = useState(null); // { type, text }
 
   const [form, setForm] = useState({
     name: "",
@@ -138,7 +145,10 @@ export default function AdminManagement() {
     setEditingAdmin(admin);
     setEditForm({
       name: admin.name || "",
+      email: admin.email || "",
       password: "",
+      assignedCompany: admin.assignedCompany || "",
+      assignedSite: admin.assignedSite || "",
     });
     setEditError("");
     setEditSuccess("");
@@ -150,7 +160,7 @@ export default function AdminManagement() {
     if (editSubmitting) return;
 
     setEditingAdmin(null);
-    setEditForm({ name: "", password: "" });
+    setEditForm(EMPTY_EDIT);
     setEditError("");
     setEditSuccess("");
   };
@@ -180,6 +190,11 @@ export default function AdminManagement() {
 
       const payload = {
         name: editForm.name.trim(),
+        email: editForm.email.trim(),
+        ...(editingAdmin.role === "HR" && {
+          assignedCompany: editForm.assignedCompany,
+          assignedSite: editForm.assignedSite.trim(),
+        }),
       };
 
       // Send password only when entered
@@ -200,7 +215,7 @@ export default function AdminManagement() {
 
       setTimeout(() => {
         setEditingAdmin(null);
-        setEditForm({ name: "", password: "" });
+        setEditForm(EMPTY_EDIT);
         setEditSuccess("");
       }, 800);
     } catch (err) {
@@ -211,6 +226,44 @@ export default function AdminManagement() {
       setEditSubmitting(false);
     }
   };
+
+  const toggleAccount = async (admin) => {
+    const confirmed = window.confirm(
+      admin.isActive
+        ? `Disable the account of ${admin.name}? They are signed out at once and cannot sign in until it is enabled again.`
+        : `Enable the account of ${admin.name}? They can sign in again with their password.`
+    );
+    if (!confirmed) return;
+
+    try {
+      setTogglingId(admin._id);
+      setListMessage(null);
+      await api.patch(`/admins/${admin._id}`, { isActive: !admin.isActive });
+      await loadAdmins();
+      setListMessage({
+        type: "success",
+        text: `${admin.name}'s account is ${admin.isActive ? "disabled" : "enabled"}.`,
+      });
+    } catch (err) {
+      setListMessage({
+        type: "error",
+        text: err.response?.data?.message || "Unable to change the account.",
+      });
+    } finally {
+      setTogglingId("");
+    }
+  };
+
+  // Offered while typing, so the same site is not spelled two ways. Site HR
+  // sees only employees whose site is spelled exactly the same.
+  const knownSites = (company) =>
+    [
+      ...new Set(
+        admins
+          .filter((admin) => admin.assignedSite && (!company || admin.assignedCompany === company))
+          .map((admin) => admin.assignedSite)
+      ),
+    ].sort();
 
   return (
     <div className="space-y-6">
@@ -329,8 +382,14 @@ export default function AdminManagement() {
                     value={form.assignedSite}
                     onChange={handleChange}
                     placeholder="e.g. Jayraj"
+                    list="new-account-sites"
                     required
                   />
+                  <datalist id="new-account-sites">
+                    {knownSites(form.assignedCompany).map((site) => (
+                      <option key={site} value={site} />
+                    ))}
+                  </datalist>
                 </div>
               </>
             )}
@@ -373,6 +432,12 @@ export default function AdminManagement() {
             {loading ? "Loading..." : "Refresh"}
           </button>
         </div>
+
+        {listMessage && (
+          <div className="p-5 pb-0">
+            <Notice type={listMessage.type}>{listMessage.text}</Notice>
+          </div>
+        )}
 
         {loading ? (
           <div className="p-8 text-center text-sm text-ink-500">
@@ -431,13 +496,26 @@ export default function AdminManagement() {
                       </span>
                     </td>
 
-                    <td className="px-5 py-4">
+                    <td className="whitespace-nowrap px-5 py-4">
                       <button
                         type="button"
                         onClick={() => handleEditClick(admin)}
                         className="btn-outline !px-3 !py-1.5 !text-xs"
                       >
                         Edit
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => toggleAccount(admin)}
+                        disabled={togglingId === admin._id}
+                        aria-label={`${admin.isActive ? "Disable" : "Enable"} the account of ${admin.name}`}
+                        className={`btn-ghost ml-2 !px-3 !py-1.5 !text-xs disabled:opacity-50 ${
+                          admin.isActive
+                            ? "!text-red-600 dark:!text-red-400"
+                            : "!text-green-700 dark:!text-green-400"
+                        }`}
+                      >
+                        {admin.isActive ? "Disable" : "Enable"}
                       </button>
                     </td>
                   </tr>
@@ -488,6 +566,67 @@ export default function AdminManagement() {
               </div>
 
               <div>
+                <label className="label" htmlFor="edit-email">Email Address *</label>
+                <input
+                  id="edit-email"
+                  className="input"
+                  type="email"
+                  value={editForm.email}
+                  onChange={(e) =>
+                    setEditForm((prev) => ({ ...prev, email: e.target.value }))
+                  }
+                  required
+                />
+              </div>
+
+              {editingAdmin.role === "HR" && (
+                <>
+                  <div>
+                    <label className="label" htmlFor="edit-company">Assigned Company *</label>
+                    <select
+                      id="edit-company"
+                      className="input"
+                      value={editForm.assignedCompany}
+                      onChange={(e) =>
+                        setEditForm((prev) => ({ ...prev, assignedCompany: e.target.value }))
+                      }
+                      required
+                    >
+                      <option value="">Select company</option>
+                      {COMPANIES.map((company) => (
+                        <option key={company.code} value={company.code}>
+                          {company.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="label" htmlFor="edit-site">Assigned Site *</label>
+                    <input
+                      id="edit-site"
+                      className="input"
+                      value={editForm.assignedSite}
+                      onChange={(e) =>
+                        setEditForm((prev) => ({ ...prev, assignedSite: e.target.value }))
+                      }
+                      list="edit-account-sites"
+                      required
+                    />
+                    <datalist id="edit-account-sites">
+                      {knownSites(editForm.assignedCompany).map((site) => (
+                        <option key={site} value={site} />
+                      ))}
+                    </datalist>
+                    <p className="mt-1 text-xs text-ink-500 dark:text-ink-400">
+                      Moving the account changes which employees they see. The
+                      employees stay at their own site.
+                    </p>
+                  </div>
+                </>
+              )}
+
+              <div>
                 <label className="label">New Password</label>
                 <div className="relative">
                   <input
@@ -514,7 +653,8 @@ export default function AdminManagement() {
                   </button>
                 </div>
                 <p className="mt-1 text-xs text-ink-500 dark:text-ink-400">
-                  Enter at least 8 characters to reset the password.
+                  Enter at least 8 characters to reset the password. This signs
+                  them out everywhere.
                 </p>
               </div>
 

@@ -12,6 +12,11 @@ const ICONS = {
       <circle cx="12" cy="13" r="3.8" />
     </>
   ),
+  bell: <path d="M6 9a6 6 0 0 1 12 0c0 6 2.5 7.5 2.5 7.5h-17S6 15 6 9ZM10 20a2.2 2.2 0 0 0 4 0" />,
+  swap: <path d="M4 8h15M15 4l4 4-4 4M20 16H5M9 12l-4 4 4 4" />,
+  exit: <path d="M14 21h4a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2h-4M9 17l-5-5 5-5M4 12h11" />,
+  cake: <path d="M4 21v-7a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v7M2.5 21h19M4 16.5c1.3 1 2.7 1 4 0s2.7-1 4 0 2.7 1 4 0 2.7-1 4 0M12 12V8M12 5.5V5" />,
+  trend: <path d="M3 17l6-6 4 4 8-8M15 7h6v6" />,
   edit: <path d="M4 20h4L19 9l-4-4L4 16v4ZM13 7l4 4" />,
   download: <path d="M12 3v12M7 10.5l5 5 5-5M4 20h16" />,
   close: <path d="M18 6 6 18M6 6l12 12" />,

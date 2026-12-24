@@ -41,6 +41,8 @@ const payslipSchema = new mongoose.Schema(
     finalizedBy: adminRef,
     finalizedAt: { type: Date, default: null },
     paidAt: { type: Date, default: null },
+    // Set when this salary is paid with a final settlement
+    exit: { type: mongoose.Schema.Types.ObjectId, ref: "Exit", default: null },
   },
   { timestamps: true }
 );

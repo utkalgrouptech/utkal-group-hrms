@@ -116,6 +116,12 @@ const NAV_ITEMS = [
         roles: [ROLES.SUPER_ADMIN, ROLES.ADMIN, ROLES.HR],
       },
       {
+        to: "/exits",
+        label: "Exits & Settlement",
+        icon: "exit",
+        roles: [ROLES.SUPER_ADMIN, ROLES.ADMIN],
+      },
+      {
         to: "/settings",
         label: "Settings",
         icon: "sliders",

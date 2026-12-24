@@ -289,7 +289,13 @@ const addLeaves = async (hq, hr, person, order) => {
   person.leave = [];
   for (const [type, startDate, endDate, reason, status] of plan) {
     if (startDate < person.joined) continue;
-    const { leave } = await request(hr.token, "POST", "/leaves", { employee: person.id, type, startDate, endDate, reason });
+    const ask = (kind) =>
+      request(hr.token, "POST", "/leaves", { employee: person.id, type: kind, startDate, endDate, reason });
+    // Early in the year there may not be enough paid leave yet.
+    const { leave } = await ask(type).catch((error) => {
+      if (/paid leave/.test(error.message)) return ask("UNPAID");
+      throw error;
+    });
     if (status === "CANCELLED") await request(hr.token, "PATCH", `/leaves/${leave._id}/cancel`, {});
     if (status === "APPROVED" || status === "REJECTED") {
       await request(hq, "PATCH", `/leaves/${leave._id}/review`, { status, remarks: status === "REJECTED" ? "Site is short of staff in this period." : "" });
@@ -336,6 +342,17 @@ const addPayroll = async (hq, approved) => {
       professionalTax: person.basic >= 15000 ? 200 : 125,
       pfEnabled: order % 5 !== 4,
       esiEnabled: person.basic <= 16000,
+    });
+    // Made-up numbers. Every ninth person has none, to show the warnings.
+    if (order % 9 === 8) continue;
+    const number = String(order + 1).padStart(4, "0");
+    await request(hq, "PUT", `/payroll/accounts/${person.id}`, {
+      accountHolder: person.name,
+      accountNumber: `0000000${number}`,
+      ifsc: "TEST0000001",
+      bankName: "Sample Bank",
+      uan: `00000000${number}`,
+      esiNumber: `000000${number}`,
     });
   }
   await request(hq, "POST", "/payroll/generate", { month: lastMonth });
@@ -440,7 +457,7 @@ const remove = async () => {
     files.forEach((file) => fs.rmSync(file, { force: true }));
   }
 
-  for (const name of ["attendances", "leaves", "tasks", "salaries", "payslips"]) {
+  for (const name of RECORDS) {
     const { deletedCount } = await db.collection(name).deleteMany({ employee: { $in: employees } });
     console.log(`${name}: ${deletedCount} removed`);
   }
@@ -464,7 +481,7 @@ const remove = async () => {
 // that "add" did not create are left out.
 
 const SNAPSHOT = path.join(here, "test-data.json");
-const RECORDS = ["attendances", "leaves", "tasks", "salaries", "payslips"];
+const RECORDS = ["attendances", "leaves", "tasks", "salaries", "payslips", "payaccounts", "exits"];
 const { EJSON } = mongoose.mongo.BSON;
 const byText = (rows) => rows.map((row) => `  ${EJSON.stringify(row)}`).join(",\n");
 
@@ -536,6 +553,8 @@ const load = async () => {
   fs.writeFileSync(STATE_FILE, JSON.stringify(state));
 
   for (const name of ["employees", ...RECORDS]) {
+    // Copies saved before a kind of record existed do not have it.
+    if (!data[name]?.length) continue;
     await db.collection(name).insertMany(data[name]);
     console.log(`${name}: ${data[name].length}`);
   }

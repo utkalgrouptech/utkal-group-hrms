@@ -12,6 +12,7 @@ import Attendance from "./pages/Attendance";
 import Leaves from "./pages/Leaves";
 import Tasks from "./pages/Tasks";
 import Payroll from "./pages/Payroll";
+import Exits from "./pages/Exits";
 import Reports from "./pages/Reports";
 import Settings from "./pages/Settings";
 import EmployeeApplication from "./pages/EmployeeApplication";
@@ -94,6 +95,15 @@ export default function App() {
           element={
             <ProtectedRoute allowedRoles={HRMS_ROLES}>
               <Reports />
+            </ProtectedRoute>
+          }
+        />
+
+        <Route
+          path="/exits"
+          element={
+            <ProtectedRoute allowedRoles={HQ_ROLES}>
+              <Exits />
             </ProtectedRoute>
           }
         />

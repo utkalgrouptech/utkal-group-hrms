@@ -4,6 +4,7 @@ import { useTheme } from "../../context/ThemeContext";
 import Icon from "../ui/Icon";
 import Leaf from "../ui/Leaf";
 import Logo from "../ui/Logo";
+import NotificationBell from "./NotificationBell";
 
 export default function Topbar({ onMenuClick, title }) {
   const { user, logout } = useAuth();
@@ -27,6 +28,7 @@ export default function Topbar({ onMenuClick, title }) {
       </div>
 
       <div className="flex items-center gap-2 sm:gap-3">
+        <NotificationBell />
         <button
           onClick={toggleTheme}
           className="btn-ghost !px-2"

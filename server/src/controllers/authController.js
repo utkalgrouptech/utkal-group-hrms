@@ -2,6 +2,16 @@
 import bcrypt from "bcryptjs";
 import Admin from "../models/Admin.js";
 import jwt from "jsonwebtoken";
+import { HttpError, handle } from "../utils/http.js";
+import { clearFailedLogins } from "../middleware/loginLimiter.js";
+
+const createToken = (admin) =>
+  jwt.sign(
+    { id: admin._id, role: admin.role, v: admin.tokenVersion },
+    process.env.JWT_SECRET,
+    { expiresIn: "1d" }
+  );
+
 // Register first Super Admin
 export const registerSuperAdmin = async (req, res) => {
   try {
@@ -76,7 +86,12 @@ export const loginAdmin = async (req, res) => {
   try {
     const { email, password } = req.body;
 
-    if (!email || !password) {
+    if (
+      typeof email !== "string" ||
+      typeof password !== "string" ||
+      !email.trim() ||
+      !password
+    ) {
       return res.status(400).json({
         success: false,
         message: "Email and password are required",
@@ -94,13 +109,6 @@ export const loginAdmin = async (req, res) => {
       });
     }
 
-    if (!admin.isActive) {
-      return res.status(403).json({
-        success: false,
-        message: "Your account is inactive",
-      });
-    }
-
     const isPasswordValid = await bcrypt.compare(
       password,
       admin.password
@@ -113,16 +121,16 @@ export const loginAdmin = async (req, res) => {
       });
     }
 
-    const token = jwt.sign(
-      {
-        id: admin._id,
-        role: admin.role,
-      },
-      process.env.JWT_SECRET,
-      {
-        expiresIn: "1d",
-      }
-    );
+    clearFailedLogins(req);
+
+    if (!admin.isActive) {
+      return res.status(403).json({
+        success: false,
+        message: "Your account is inactive. Please contact HQ.",
+      });
+    }
+
+    const token = createToken(admin);
 
     return res.status(200).json({
       success: true,
@@ -144,3 +152,30 @@ export const loginAdmin = async (req, res) => {
     });
   }
 };
+
+// Change your own password. Other devices are signed out; this one gets a new token.
+export const changeOwnPassword = handle(async (req, res) => {
+  const { currentPassword, newPassword } = req.body;
+
+  if (typeof currentPassword !== "string" || typeof newPassword !== "string") {
+    throw new HttpError(400, "Please enter your current and new password");
+  }
+  if (newPassword.length < 8) {
+    throw new HttpError(400, "The new password must be at least 8 characters");
+  }
+
+  const admin = await Admin.findById(req.admin._id);
+  if (!(await bcrypt.compare(currentPassword, admin.password))) {
+    throw new HttpError(400, "The current password is not correct");
+  }
+  if (currentPassword === newPassword) {
+    throw new HttpError(400, "The new password must be different");
+  }
+
+  admin.password = await bcrypt.hash(newPassword, 12);
+  admin.tokenVersion += 1;
+  await admin.save();
+  clearFailedLogins(req);
+
+  res.json({ success: true, message: "Password changed", token: createToken(admin) });
+});

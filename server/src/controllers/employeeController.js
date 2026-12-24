@@ -2,16 +2,21 @@ import fs from "fs";
 import path from "path";
 import Employee from "../models/Employee.js";
 import mongoose from "mongoose";
-import { COMPANY_CODES } from "../config/companies.js";
+import { COMPANIES, COMPANY_CODES } from "../config/companies.js";
 import {
   REQUIRED_EMPLOYEE_DOCUMENTS,
   normalizeDocumentName,
   getMissingRequiredDocuments,
 } from "../config/requiredDocuments.js";
+import { findApplicationProblem } from "../services/applicationCheck.js";
 import { CHECKLIST } from "../services/joiningKitText.js";
 import { HttpError, handle } from "../utils/http.js";
 import { joiningKitFileName } from "../utils/joiningKitName.js";
+import Exit from "../models/Exit.js";
+import { addHistory } from "../services/employeeHistory.js";
+import { todayIST } from "../utils/dates.js";
 import EmployeeCodeConfig from "../models/EmployeeCodeConfig.js";
+import { formatEmployeeCode } from "../services/employeeCodeService.js";
 import {
   createJoiningKitBuffer,
   generateJoiningKitPdf,
@@ -126,8 +131,29 @@ export const createEmployee = async (req, res) => {
 };
 
 
+const JOINING_STATUSES = [
+  "DRAFT",
+  "SUBMITTED",
+  "UNDER_VERIFICATION",
+  "CORRECTION_REQUIRED",
+  "APPROVED",
+  "REJECTED",
+];
+
+// Matches text that contains what the user typed, whatever characters it has.
+const containsText = (text) =>
+  new RegExp(text.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i");
+
 export const getAllEmployees = async (req, res) => {
   try {
+    // ?search=a&search=b arrives as a list, which no filter here accepts
+    if (Object.values(req.query).some((value) => typeof value !== "string")) {
+      return res.status(400).json({
+        success: false,
+        message: "Each filter can be given only once",
+      });
+    }
+
     const {
       search,
       designation,
@@ -148,32 +174,27 @@ export const getAllEmployees = async (req, res) => {
     const query = { ...(req.employeeScope || {}) };
 
     // Search by employee name or employee ID
-    if (search && search.trim()) {
-      const escapedSearch = search.trim().replace(
-        /[.*+?^${}()|[\]\\]/g,
-        "\\$&"
-      );
-
-      const searchRegex = new RegExp(escapedSearch, "i");
+    if (search?.trim()) {
+      const searchRegex = containsText(search);
 
       query.$or = [
         { "personalDetails.name": searchRegex },
         { employeeId: searchRegex },
+        { "employmentDetails.clientSite": searchRegex },
+        {
+          "employmentDetails.company": {
+            $in: COMPANIES.filter(({ name }) => searchRegex.test(name)).map(
+              ({ code }) => code
+            ),
+          },
+        },
       ];
     }
 
     // Filter by designation
-    if (designation && designation.trim()) {
-  const escapedDesignation = designation.trim().replace(
-    /[.*+?^${}()|[\]\\]/g,
-    "\\$&"
-  );
-
-  query["employmentDetails.designation"] = {
-    $regex: escapedDesignation,
-    $options: "i",
-  };
-}
+    if (designation?.trim()) {
+      query["employmentDetails.designation"] = containsText(designation);
+    }
 
     // Filter by client site
     // Site HR cannot override their assigned site
@@ -189,10 +210,7 @@ export const getAllEmployees = async (req, res) => {
       }
 
       if (req.admin.role !== "HR") {
-        query["employmentDetails.clientSite"] = {
-          $regex: clientSite,
-          $options: "i",
-        };
+        query["employmentDetails.clientSite"] = containsText(clientSite);
       }
     }
 
@@ -210,16 +228,7 @@ export const getAllEmployees = async (req, res) => {
 
     // Filter by joining status
     if (status) {
-      const allowedStatuses = [
-        "DRAFT",
-        "SUBMITTED",
-        "UNDER_VERIFICATION",
-        "CORRECTION_REQUIRED",
-        "APPROVED",
-        "REJECTED",
-      ];
-
-      if (!allowedStatuses.includes(status)) {
+      if (!JOINING_STATUSES.includes(status)) {
         return res.status(400).json({
           success: false,
           message: "Invalid employee status",
@@ -233,7 +242,8 @@ export const getAllEmployees = async (req, res) => {
 
     const employees = await Employee.find(query)
       .select("-__v")
-      .sort({ createdAt: -1 })
+      // The ID keeps the pages in step when dates are the same
+      .sort({ createdAt: -1, _id: -1 })
       .skip((pageNumber - 1) * limitNumber)
       .limit(limitNumber);
 
@@ -254,6 +264,53 @@ export const getAllEmployees = async (req, res) => {
   }
 };
 
+
+// Numbers for the dashboard and the Document Verification page.
+export const getVerificationStats = handle(async (req, res) => {
+  const weekAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
+
+  const { company } = req.query;
+  const scope = company ? { "employmentDetails.company": String(company) } : {};
+
+  const [statusCounts, recentlyVerified, inReview] = await Promise.all([
+    Employee.aggregate([{ $match: scope }, { $group: { _id: "$status", count: { $sum: 1 } } }]),
+    Employee.countDocuments({ ...scope, verifiedAt: { $gte: weekAgo } }),
+    Employee.find({ ...scope, status: { $in: ["UNDER_VERIFICATION", "CORRECTION_REQUIRED"] } })
+      .select("uploadedDocuments")
+      .lean(),
+  ]);
+
+  const documents = inReview.flatMap(summarizeRequiredDocuments);
+  const byStatus = Object.fromEntries(JOINING_STATUSES.map((status) => [status, 0]));
+  statusCounts.forEach(({ _id, count }) => {
+    byStatus[_id] = count;
+  });
+
+  res.json({
+    success: true,
+    byStatus,
+    recentlyVerified,
+    documentsToReview: documents.filter(({ status }) => status === "PENDING").length,
+    rejectedDocuments: documents.filter(({ status }) => status === "REJECTED").length,
+  });
+});
+
+// Only a draft can be deleted: nobody has reviewed it and it has no employee ID.
+export const deleteDraft = handle(async (req, res) => {
+  if (!mongoose.isValidObjectId(req.params.id)) {
+    throw new HttpError(400, "Invalid employee ID");
+  }
+
+  const employee = await Employee.findOneAndDelete({
+    ...req.employeeScope,
+    _id: req.params.id,
+    status: "DRAFT",
+  });
+  if (!employee) throw new HttpError(409, "Only drafts can be deleted");
+
+  deleteUploadedFiles(employee.uploadedDocuments.map((document) => document.filePath));
+  res.json({ success: true, message: "Draft deleted" });
+});
 
 export const getEmployeeById = async (req, res) => {
   try {
@@ -546,6 +603,18 @@ export const activateEmployee = async (req, res) => {
       });
     }
 
+    const exits = await Exit.find({
+      employee: id,
+      status: { $in: ["OPEN", "SETTLED", "PAID"] },
+    }).select("status");
+    if (exits.some((exit) => exit.status !== "PAID")) {
+      return res.status(409).json({
+        success: false,
+        message: "This employee's exit is recorded. Cancel it in Exits & Settlement first.",
+      });
+    }
+    if (exits.length) addHistory(employee, req.admin, { type: "REJOINED", date: todayIST() });
+
     employee.isActive = true;
     employee.deactivatedAt = null;
     employee.deactivatedBy = null;
@@ -632,6 +701,9 @@ export const submitEmployee = async (req, res) => {
         missingDocuments,
       });
     }
+
+    const problem = await findApplicationProblem(employee);
+    if (problem) return res.status(400).json({ success: false, message: problem });
 
     employee.status = "SUBMITTED";
 
@@ -781,8 +853,8 @@ if (!["SUPER_ADMIN", "ADMIN"].includes(req.admin?.role)) {
       });
     }
 
-    // Only records under verification can be sent for correction
-    if (employee.status !== "UNDER_VERIFICATION") {
+    // Sending a rejected application for correction reopens it
+    if (!["UNDER_VERIFICATION", "REJECTED"].includes(employee.status)) {
       return res.status(400).json({
         success: false,
         message: `Cannot request correction. Current status is ${employee.status}.`,
@@ -874,6 +946,9 @@ export const resubmitEmployee = async (req, res) => {
         missingDocuments,
       });
     }
+
+    const problem = await findApplicationProblem(employee);
+    if (problem) return res.status(400).json({ success: false, message: problem });
 
     employee.status = "SUBMITTED";
     employee.resubmittedBy = req.admin._id;
@@ -995,34 +1070,26 @@ export const approveEmployee = async (req, res) => {
         });
       }
 
-      const config = await EmployeeCodeConfig.findOneAndUpdate(
-        {
-          company,
-          isActive: true,
-        },
-        {
-          $inc: { nextNumber: 1 },
-        },
-        {
-          new: false,
-          runValidators: true,
+      // Skip numbers that an existing employee already has
+      let code;
+      do {
+        const config = await EmployeeCodeConfig.findOneAndUpdate(
+          { company, isActive: true },
+          { $inc: { nextNumber: 1 } },
+          { new: false, runValidators: true }
+        );
+
+        if (!config) {
+          return res.status(400).json({
+            success: false,
+            message: `No active employee code configuration found for ${company}`,
+          });
         }
-      );
 
-      if (!config) {
-        return res.status(400).json({
-          success: false,
-          message: `No active employee code configuration found for ${company}`,
-        });
-      }
+        code = formatEmployeeCode(config);
+      } while (await Employee.exists({ employeeId: code }));
 
-      const numberPart = String(config.nextNumber).padStart(
-        config.paddingLength,
-        "0"
-      );
-
-      employee.employeeId =
-        `${config.prefix || ""}${config.separator || ""}${numberPart}`;
+      employee.employeeId = code;
     }
 
     // Save exception details only when an exception is used
@@ -1192,25 +1259,22 @@ const removeUnlinkedCertificates = (employee) => {
   return unlinked.map((document) => document.filePath);
 };
 
-// Taken on the joining form with the camera and the signature pad. A new one
-// replaces the last, until HQ has verified it.
+// Taken on the joining form with the camera and the signature pad.
 const CAPTURED_DOCUMENTS = ["Photograph", "Employee Signature"];
 
 // Error message if one of these names is already verified for the employee.
-const verifiedCaptureError = (employee, documentNames) => {
+const verifiedDocumentError = (employee, documentNames) => {
   const verified = employee.uploadedDocuments.find(
     ({ documentName, status }) =>
-      status === "VERIFIED" &&
-      CAPTURED_DOCUMENTS.includes(documentName) &&
-      documentNames.includes(documentName)
+      status === "VERIFIED" && documentNames.includes(documentName)
   );
   return verified && `${verified.documentName} is already verified and cannot be changed`;
 };
 
-// Keeps only the newest photo and signature that HQ has not reviewed yet.
+// A new copy of a document replaces the last one, unless HQ has reviewed it.
 // Returns the files to delete after saving.
-const removeReplacedCaptures = (employee) => {
-  const replaced = CAPTURED_DOCUMENTS.flatMap((name) =>
+const removeReplacedDocuments = (employee, documentNames) => {
+  const replaced = [...new Set(documentNames)].flatMap((name) =>
     employee.uploadedDocuments
       .filter((document) => document.documentName === name && document.status === "UPLOADED")
       .slice(0, -1)
@@ -1346,7 +1410,7 @@ export const uploadEmployeeDocument = async (req, res) => {
       });
     }
 
-    const verifiedError = verifiedCaptureError(employee, [documentName.trim()]);
+    const verifiedError = verifiedDocumentError(employee, [documentName.trim()]);
     if (verifiedError) {
       cleanupFile();
       return res.status(400).json({
@@ -1365,7 +1429,7 @@ export const uploadEmployeeDocument = async (req, res) => {
       remarks: "",
     });
 
-    const replacedFiles = removeReplacedCaptures(employee);
+    const replacedFiles = removeReplacedDocuments(employee, [documentName.trim()]);
     await employee.save();
     deleteUploadedFiles(replacedFiles);
 
@@ -1765,14 +1829,6 @@ export const deleteEmployeeDocument = async (req, res) => {
       });
     }
 
-    // Only SUPER_ADMIN and ADMIN can delete documents
-    if (!["SUPER_ADMIN", "ADMIN"].includes(req.admin?.role)) {
-      return res.status(403).json({
-        success: false,
-        message: "Only Super Admin or Admin can delete employee documents",
-      });
-    }
-
   const employee = await Employee.findOne({
   _id: id,
   ...(req.employeeScope || {}),
@@ -1808,23 +1864,25 @@ if (!["DRAFT", "CORRECTION_REQUIRED", "UNDER_VERIFICATION"].includes(employee.st
       });
     }
 
-    const filename = path.basename(document.filePath);
+    // Site HR can take back a wrong upload, until HQ has reviewed it
+    if (
+      req.admin.role === "HR" &&
+      (document.status !== "UPLOADED" || employee.status === "UNDER_VERIFICATION")
+    ) {
+      return res.status(403).json({
+        success: false,
+        message: "A document that HQ has reviewed can be removed only by HQ",
+      });
+    }
 
-    const filePath = path.resolve(
-      process.cwd(),
-      "uploads",
-      "employees",
-      filename
-    );
-
-    // Remove document entry from MongoDB
+    employee.educationDetails.forEach((education) => {
+      if (String(education.certificateDocumentId) === documentId) {
+        education.certificateDocumentId = null;
+      }
+    });
     employee.uploadedDocuments.pull({ _id: documentId });
     await employee.save();
-
-    // Remove physical file if it exists
-    if (fs.existsSync(filePath)) {
-      fs.unlinkSync(filePath);
-    }
+    deleteUploadedFiles([document.filePath]);
 
     return res.status(200).json({
       success: true,
@@ -1841,6 +1899,29 @@ if (!["DRAFT", "CORRECTION_REQUIRED", "UNDER_VERIFICATION"].includes(employee.st
   }
 };
 
+
+// One line for each required document. A new copy waiting for review counts
+// before the rejected one it replaces.
+const summarizeRequiredDocuments = (employee) =>
+  REQUIRED_EMPLOYEE_DOCUMENTS.map((required) => {
+    const matchingDocuments = (employee.uploadedDocuments || []).filter((doc) =>
+      required.aliases.includes(normalizeDocumentName(doc.documentName))
+    );
+    const has = (...statuses) =>
+      matchingDocuments.some((doc) => statuses.includes(doc.status));
+
+    let status = "MISSING";
+    if (has("VERIFIED")) status = "VERIFIED";
+    else if (has("UPLOADED", "PENDING")) status = "PENDING";
+    else if (has("REJECTED")) status = "REJECTED";
+
+    return {
+      documentName: required.name,
+      status,
+      uploadedCount: matchingDocuments.length,
+      uploadedDocuments: matchingDocuments,
+    };
+  });
 
 export const getEmployeeDocumentSummary = async (req, res) => {
   try {
@@ -1867,45 +1948,7 @@ export const getEmployeeDocumentSummary = async (req, res) => {
       });
     }
 
-    // Generate summary for all six mandatory documents
-    const documents = REQUIRED_EMPLOYEE_DOCUMENTS.map((required) => {
-      const matchingDocuments = (employee.uploadedDocuments || []).filter(
-        (doc) =>
-          required.aliases.includes(
-            normalizeDocumentName(doc.documentName)
-          )
-      );
-
-      const hasVerified = matchingDocuments.some(
-        (doc) => doc.status === "VERIFIED"
-      );
-
-      const hasRejected = matchingDocuments.some(
-        (doc) => doc.status === "REJECTED"
-      );
-
-      const hasUploaded = matchingDocuments.some(
-        (doc) =>
-          doc.status === "UPLOADED" || doc.status === "PENDING"
-      );
-
-      let status = "MISSING";
-
-      if (hasVerified) {
-        status = "VERIFIED";
-      } else if (hasRejected) {
-        status = "REJECTED";
-      } else if (hasUploaded) {
-        status = "PENDING";
-      }
-
-      return {
-        documentName: required.name,
-        status,
-        uploadedCount: matchingDocuments.length,
-        uploadedDocuments: matchingDocuments,
-      };
-    });
+    const documents = summarizeRequiredDocuments(employee);
 
     const summary = {
       totalRequired: documents.length,
@@ -1968,13 +2011,8 @@ export const getAttendanceRoster = async (req, res) => {
     const { search, company, clientSite } = req.query;
 
     // Search by employee name or employee ID
-    if (search && search.trim()) {
-      const escapedSearch = search.trim().replace(
-        /[.*+?^${}()|[\]\\]/g,
-        "\\$&"
-      );
-
-      const searchRegex = new RegExp(escapedSearch, "i");
+    if (search?.trim()) {
+      const searchRegex = containsText(search);
 
       query.$or = [
         { "personalDetails.name": searchRegex },
@@ -1992,10 +2030,7 @@ export const getAttendanceRoster = async (req, res) => {
       }
 
       if (clientSite) {
-        query["employmentDetails.clientSite"] = {
-          $regex: clientSite.trim(),
-          $options: "i",
-        };
+        query["employmentDetails.clientSite"] = containsText(clientSite);
       }
     }
 
@@ -2185,7 +2220,7 @@ export const submitJoiningApplication = async (req, res) => {
         });
       }
 
-      const verifiedError = verifiedCaptureError(
+      const verifiedError = verifiedDocumentError(
         employee,
         uploadedDocuments.map((doc) => doc.documentName)
       );
@@ -2206,7 +2241,12 @@ export const submitJoiningApplication = async (req, res) => {
 
       removedFiles = removeUnlinkedCertificates(employee);
       employee.uploadedDocuments.push(...uploadedDocuments);
-      removedFiles.push(...removeReplacedCaptures(employee));
+      removedFiles.push(
+        ...removeReplacedDocuments(
+          employee,
+          uploadedDocuments.map((doc) => doc.documentName)
+        )
+      );
 
       if (employee.status === "CORRECTION_REQUIRED") {
         employee.resubmittedBy = req.admin._id;
@@ -2249,6 +2289,12 @@ export const submitJoiningApplication = async (req, res) => {
           "Please upload all six mandatory employee documents before submission",
         missingDocuments: incompleteDocuments,
       });
+    }
+
+    const problem = await findApplicationProblem(employee);
+    if (problem) {
+      cleanupFiles();
+      return res.status(400).json({ success: false, message: problem });
     }
 
     // Submit employee application

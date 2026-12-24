@@ -12,6 +12,7 @@ import OtherDetailsDeclaration from "../components/employees/OtherDetailsDeclara
 import { dateInWords } from "../../server/src/utils/dateInWords.js";
 import { EDUCATION_CERTIFICATE } from "../utils/documentLabel";
 import { useAuth, ROLES } from "../context/AuthContext";
+import { todayStr } from "../utils/format";
 
 const INDIA_STATES = [
   "Andhra Pradesh", "Arunachal Pradesh", "Assam", "Bihar", "Chhattisgarh",
@@ -269,6 +270,7 @@ function Field({
   required = false,
   placeholder = "",
   disabled = false,
+  max,
 }) {
   return (
     <div>
@@ -283,6 +285,7 @@ function Field({
         required={required}
         placeholder={placeholder}
         disabled={disabled}
+        max={max}
         onChange={(event) => onChange(event.target.value)}
       />
     </div>
@@ -445,7 +448,6 @@ export default function EmployeeApplication() {
   const [declarationMissing, setDeclarationMissing] = useState(false);
   const [employeeId, setEmployeeId] = useState(null);
   const [selectedFiles, setSelectedFiles] = useState({});
-  const [uploadingDocument, setUploadingDocument] = useState("");
   const [uploadedDocuments, setUploadedDocuments] = useState([]);
   const [signaturePreviewUrl, setSignaturePreviewUrl] = useState("");
 
@@ -753,15 +755,6 @@ const getEmployeePayload = () => ({
 
       if (!file) continue;
 
-      const alreadyUploaded = uploadedDocuments.some(
-        (doc) =>
-          doc.documentName === documentName &&
-          ["UPLOADED", "VERIFIED"].includes(doc.status)
-      );
-
-      // A new photo or signature replaces the saved one.
-      const replaces = CAPTURED_DOCUMENTS.includes(documentName);
-      if (alreadyUploaded && !replaces) continue;
 
       const formData = new FormData();
       formData.append("documentName", documentName);
@@ -774,12 +767,10 @@ const getEmployeePayload = () => ({
 
       if (response.data?.document) {
         setUploadedDocuments((previous) => [
-          // The server deletes the unreviewed one that was replaced.
+          // The server deletes the unreviewed copy that was replaced.
           ...previous.filter(
             (doc) =>
-              !replaces ||
-              doc.documentName !== documentName ||
-              doc.status !== "UPLOADED"
+              doc.documentName !== documentName || doc.status !== "UPLOADED"
           ),
           response.data.document,
         ]);
@@ -839,83 +830,24 @@ const getEmployeePayload = () => ({
     }
   };
 
-  // Upload a single selected document.
-  
-const handleDocumentUpload = async (documentName) => {
-  const file = selectedFiles[documentName];
+  // Take back a wrong upload that HQ has not reviewed.
+  const removeDocument = async (doc) => {
+    if (!window.confirm(`Remove ${doc.documentName}? The uploaded file is deleted.`)) return;
 
-  if (!file) {
-    setMessage(`Choose a file for ${documentName} first.`);
-    return;
-  }
-
-  // Employee record must already exist.
-  // HR should explicitly click Save Draft first.
-  if (!employeeId) {
-    setMessage("Please click Save Draft before uploading documents.");
-    return;
-  }
-
-  const allowedTypes = [
-    "application/pdf",
-    "image/jpeg",
-    "image/png",
-  ];
-
-  if (!allowedTypes.includes(file.type)) {
-    setMessage("Please choose a PDF, JPG, JPEG or PNG file.");
-    return;
-  }
-
-  const alreadyUploaded = uploadedDocuments.some(
-    (doc) =>
-      doc.documentName === documentName &&
-      ["UPLOADED", "VERIFIED"].includes(doc.status)
-  );
-
-  if (alreadyUploaded) {
-    setMessage(`${documentName} is already uploaded.`);
-    return;
-  }
-
-  try {
-    setSaving(true);
-    setUploadingDocument(documentName);
-    setMessage("");
-
-    const formData = new FormData();
-    formData.append("documentName", documentName);
-    formData.append("document", file);
-
-    const response = await api.post(
-      `/employees/${employeeId}/documents`,
-      formData
-    );
-
-    if (response.data?.document) {
-      setUploadedDocuments((previous) => [
-        ...previous,
-        response.data.document,
-      ]);
+    try {
+      setSaving(true);
+      setMessage("");
+      await api.delete(`/employees/${employeeId}/documents/${doc._id}`);
+      setUploadedDocuments((previous) => previous.filter((item) => item._id !== doc._id));
+      setMessage(`${doc.documentName} removed.`);
+    } catch (error) {
+      setMessage(
+        error.response?.data?.message || `Could not remove ${doc.documentName}.`
+      );
+    } finally {
+      setSaving(false);
     }
-
-    setSelectedFiles((previous) => ({
-      ...previous,
-      [documentName]: null,
-    }));
-
-    setMessage(`${documentName} uploaded successfully.`);
-  } catch (error) {
-    setMessage(
-      error.response?.data?.message ||
-        `Could not upload ${documentName}.`
-    );
-  } finally {
-    setSaving(false);
-    setUploadingDocument("");
-  }
-};
-
+  };
 
   const employeeSignatureDocument = uploadedDocuments.findLast(
   (doc) =>
@@ -1173,7 +1105,8 @@ const handleSubmit = async () => {
           role="note"
           className="rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-200"
         >
-          <strong>Correction needed:</strong> {correctionRemarks}
+          <strong>Correction needed:</strong>{" "}
+          <span className="whitespace-pre-line">{correctionRemarks}</span>
           <ul className="mt-2 list-disc pl-5">
             {uploadedDocuments
               .filter(
@@ -1215,6 +1148,7 @@ const handleSubmit = async () => {
 
           <Field
             label="Designation"
+            required
             value={form.employmentDetails.designation}
             onChange={(value) =>
               updateSection("employmentDetails", "designation", value)
@@ -1290,6 +1224,7 @@ const handleSubmit = async () => {
 
           <Field
             label="Date of Joining"
+            required
             type="date"
             value={form.personalDetails.dateOfJoining}
             onChange={(v) =>
@@ -1308,7 +1243,9 @@ const handleSubmit = async () => {
 
           <Field
             label="Date of Birth"
+            required
             type="date"
+            max={todayStr()}
             value={form.personalDetails.dob}
             onChange={(v) => updateSection("personalDetails", "dob", v)}
           />
@@ -1481,6 +1418,7 @@ const handleSubmit = async () => {
 
               <Field
                 label="Phone Number"
+                required={type === "present"}
                 value={form.addresses[type].phoneNo}
                 onChange={(v) =>
                   updateNested("addresses", type, "phoneNo", v)
@@ -1985,13 +1923,12 @@ const handleSubmit = async () => {
 
   <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
     {DOCUMENT_NAMES.filter((name) => !CAPTURED_DOCUMENTS.includes(name)).map((documentName) => {
-      const existing = uploadedDocuments.filter(
-        (doc) => doc.documentName === documentName
+      const uploaded = uploadedDocuments.findLast(
+        (doc) =>
+          doc.documentName === documentName &&
+          ["UPLOADED", "VERIFIED"].includes(doc.status)
       );
-
-      const isUploaded = existing.some((doc) =>
-        ["UPLOADED", "VERIFIED"].includes(doc.status)
-      );
+      const isVerified = uploaded?.status === "VERIFIED";
 
       const isRequired =
         REQUIRED_DOCUMENT_NAMES.includes(documentName);
@@ -2016,31 +1953,43 @@ const handleSubmit = async () => {
               )}
             </div>
 
-            {isUploaded && (
+            {uploaded && (
               <span className="rounded-full bg-green-50 px-2 py-1 text-xs font-medium text-green-700 dark:bg-green-950 dark:text-green-300">
-                Uploaded
+                {isVerified ? "Verified" : "Uploaded"}
               </span>
             )}
           </div>
 
-          {isUploaded && (
-            <div className="text-xs text-ink-600 dark:text-ink-300">
+          {uploaded && (
+            <div className="flex items-center justify-between gap-3 text-xs text-ink-600 dark:text-ink-300">
               <p className="break-all">
-                {existing[0]?.fileName || "Document received"}
+                {uploaded.fileName || "Document received"}
               </p>
-              <p className="mt-1">
-                Status: {existing[0]?.status || "UPLOADED"}
-              </p>
+              {!isVerified && (
+                <button
+                  type="button"
+                  disabled={saving}
+                  aria-label={`Remove uploaded ${documentName}`}
+                  onClick={() => removeDocument(uploaded)}
+                  className="shrink-0 rounded-lg border border-red-200 px-3 py-1.5 font-medium text-red-600 hover:bg-red-50 disabled:opacity-50 dark:border-red-900 dark:text-red-400"
+                >
+                  Remove
+                </button>
+              )}
             </div>
           )}
 
-          {!isUploaded && (
+          {!isVerified && (
             <>
-              <label className="block text-sm font-medium text-ink-700 dark:text-ink-200">
-                Choose document
+              <label
+                htmlFor={`file-${documentName}`}
+                className="block text-sm font-medium text-ink-700 dark:text-ink-200"
+              >
+                {uploaded ? "Replace with another file" : "Choose document"}
               </label>
 
               <input
+                id={`file-${documentName}`}
                 key={`${documentName}-${selectedFile?.name || "empty"}`}
                 type="file"
                 accept=".pdf,.jpg,.jpeg,.png"
@@ -2099,7 +2048,7 @@ const handleSubmit = async () => {
                 </div>
               )}
 
-              {!selectedFile && (
+              {!selectedFile && !uploaded && (
                 <p className="text-xs text-ink-400">
                   No file attached yet.
                 </p>
@@ -3258,8 +3207,16 @@ const handleSubmit = async () => {
 </div>
      
       <div className="sticky bottom-3 z-20 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-ink-200 dark:border-ink-700 bg-white/95 dark:bg-ink-900/95 p-4 shadow-lg backdrop-blur">
-        <p className="text-xs text-ink-500 dark:text-ink-300">
-          {isAdmin
+        <p
+          className={`max-w-2xl ${
+            message
+              ? "text-sm font-medium text-ink-800 dark:text-ink-100"
+              : "text-xs text-ink-500 dark:text-ink-300"
+          }`}
+        >
+          {message
+            ? message
+            : isAdmin
             ? "Site HR submits the application for verification once it is complete."
             : employeeId
             ? "Application is linked to an existing employee record."

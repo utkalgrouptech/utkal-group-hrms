@@ -4,16 +4,10 @@ import PageHeader from "../components/ui/PageHeader";
 import Notice from "../components/ui/Notice";
 import StatCard from "../components/ui/StatCard";
 import Badge from "../components/ui/Badge";
+import Modal from "../components/ui/Modal";
+import { errorMessage, formatDay, todayStr } from "../utils/format";
 import api from "../api/axios";
 import { companyName } from "../data/companies";
-
-const todayStr = () => {
-  const date = new Date();
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, "0");
-  const day = String(date.getDate()).padStart(2, "0");
-  return `${year}-${month}-${day}`;
-};
 
 const ATTENDANCE_STATUSES = [
   { value: "PRESENT", label: "Present" },
@@ -44,6 +38,12 @@ const statusLabel = (status) => {
   );
 };
 
+// Guards on night duty check out the next morning.
+const isNextDay = (checkIn, checkOut) => Boolean(checkIn && checkOut) && checkOut < checkIn;
+
+const NextDay = ({ show }) =>
+  show ? <p className="mt-1 text-xs text-ink-500 dark:text-ink-400">Next day</p> : null;
+
 export default function Attendance() {
   const [selectedDate, setSelectedDate] = useState(todayStr());
   const [employees, setEmployees] = useState([]);
@@ -56,23 +56,46 @@ export default function Attendance() {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
   const [result, setResult] = useState(null);
+  const [onLeave, setOnLeave] = useState(() => new Set());
+  const [editing, setEditing] = useState(null); // the record being corrected
+  const [editError, setEditError] = useState("");
+  const [corrected, setCorrected] = useState("");
 
   const loadData = useCallback(async () => {
     try {
       setLoading(true);
       setError("");
       setResult(null);
+      setCorrected("");
       setDrafts({});
       setSelectedEmployees([]);
 
-      const [rosterResponse, attendanceResponse] = await Promise.all([
+      const [rosterResponse, attendanceResponse, leaveResponse, policyResponse] = await Promise.all([
         api.get("/employees/attendance-roster"),
         api.get("/attendance", {
           params: { attendanceDate: selectedDate },
         }),
+        api.get("/leaves", {
+          params: { status: "APPROVED", date: selectedDate },
+        }),
+        api.get("/policy"),
       ]);
+      const roster = rosterResponse.data.employees || [];
+      const isWeeklyOff =
+        policyResponse.data.policy.weeklyOffDay === new Date(`${selectedDate}T00:00:00`).getDay();
+      const leaveIds = (leaveResponse.data.leaves || []).map((leave) =>
+        String(leave.employee)
+      );
 
-      setEmployees(rosterResponse.data.employees || []);
+      // The weekly off and approved leave are filled in; HR still checks and submits.
+      setOnLeave(new Set(leaveIds));
+      setDrafts({
+        ...(isWeeklyOff &&
+          Object.fromEntries(roster.map(({ _id }) => [String(_id), { status: "WEEKLY_OFF" }]))),
+        ...Object.fromEntries(leaveIds.map((id) => [id, { status: "LEAVE" }])),
+      });
+
+      setEmployees(roster);
       setAttendance(attendanceResponse.data.attendance || []);
     } catch (err) {
       setError(
@@ -127,9 +150,10 @@ export default function Attendance() {
     (employee) => !markedEmployees.has(String(employee._id))
   ).length;
 
-  const selectedCount = Object.values(drafts).filter(
-    (draft) => draft.status
-  ).length;
+  const selectedCount = employees.filter(({ _id }) => {
+    const id = String(_id);
+    return !markedEmployees.has(id) && drafts[id]?.status;
+  }).length;
 
   const selectedVisibleEmployees = visibleEmployees.filter((employee) =>
     selectedEmployees.includes(String(employee._id))
@@ -252,6 +276,31 @@ export default function Attendance() {
     }
   };
 
+  const saveCorrection = async (event) => {
+    event.preventDefault();
+
+    try {
+      setSubmitting(true);
+      setEditError("");
+
+      await api.put(`/attendance/${editing._id}`, {
+        status: editing.status,
+        checkIn: editing.checkIn,
+        checkOut: editing.checkOut,
+        remarks: editing.remarks,
+        reason: editing.reason,
+      });
+
+      setEditing(null);
+      await loadData();
+      setCorrected(`Attendance of ${editing.employeeName} corrected.`);
+    } catch (err) {
+      setEditError(errorMessage(err, "Could not save the correction. Please try again."));
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
   const allVisibleSelected =
     visibleEmployees.filter(
       (employee) => !markedEmployees.has(String(employee._id))
@@ -273,7 +322,8 @@ export default function Attendance() {
             aria-label="Attendance date"
             className="input !w-auto"
             value={selectedDate}
-            onChange={(e) => setSelectedDate(e.target.value)}
+            max={todayStr()}
+            onChange={(e) => e.target.value && setSelectedDate(e.target.value)}
           />
 
           <button
@@ -293,6 +343,7 @@ export default function Attendance() {
       </div>
 
       <Notice>{error}</Notice>
+      <Notice type="success">{corrected}</Notice>
 
       {result && (
         <Notice type="success">
@@ -306,7 +357,7 @@ export default function Attendance() {
             <div className="mt-3">
               {result.failedRecords.map((item, index) => (
                 <p key={index}>
-                  {item.employeeId || item.employee || "Employee"}:{" "}
+                  {item.employeeName || "Employee"}:{" "}
                   {item.message || item.reason || "Could not save"}
                 </p>
               ))}
@@ -361,7 +412,7 @@ export default function Attendance() {
               Daily Employee Attendance
             </h2>
             <p className="mt-1 text-sm text-ink-500 dark:text-ink-400">
-              Date: {selectedDate}
+              Date: {formatDay(selectedDate)}
             </p>
           </div>
 
@@ -434,6 +485,9 @@ export default function Attendance() {
                     <th className="p-4 font-medium">Check In</th>
                     <th className="p-4 font-medium">Check Out</th>
                     <th className="p-4 font-medium">Remarks</th>
+                    <th className="sticky right-0 bg-[#0C007E] p-4 text-right font-medium dark:bg-brand-800">
+                      Actions
+                    </th>
                   </tr>
                 </thead>
 
@@ -497,6 +551,11 @@ export default function Attendance() {
                               ))}
                             </select>
                           )}
+                          {onLeave.has(id) && (
+                            <p className="mt-1 text-xs text-ink-500 dark:text-ink-400">
+                              Approved leave
+                            </p>
+                          )}
                         </td>
 
                         <td className="p-4">
@@ -527,6 +586,13 @@ export default function Attendance() {
                               }
                             />
                           )}
+                          <NextDay
+                            show={
+                              existing
+                                ? isNextDay(existing.checkIn, existing.checkOut)
+                                : isNextDay(draft.checkIn, draft.checkOut)
+                            }
+                          />
                         </td>
 
                         <td className="p-4">
@@ -544,6 +610,23 @@ export default function Attendance() {
                             />
                           )}
                         </td>
+
+                        {/* Stays in view when the table is wider than the screen */}
+                        <td className="sticky right-0 border-l border-ink-100 bg-white p-4 text-right dark:border-ink-800 dark:bg-ink-900">
+                          {existing && (
+                            <button
+                              type="button"
+                              className="btn-outline !px-3 !py-1.5 text-xs"
+                              aria-label={`Correct attendance of ${existing.employeeName}`}
+                              onClick={() => {
+                                setEditError("");
+                                setEditing({ ...existing, reason: "" });
+                              }}
+                            >
+                              Correct
+                            </button>
+                          )}
+                        </td>
                       </tr>
                     );
                   })}
@@ -551,7 +634,7 @@ export default function Attendance() {
                   {visibleEmployees.length === 0 && (
                     <tr>
                       <td
-                        colSpan={7}
+                        colSpan={8}
                         className="p-8 text-center text-ink-500"
                       >
                         No employees found for this status.
@@ -579,6 +662,81 @@ export default function Attendance() {
           </>
         )}
       </div>
+
+      <Modal
+        open={!!editing}
+        onClose={() => setEditing(null)}
+        title="Correct attendance"
+        subtitle={editing ? `${editing.employeeName} · ${formatDay(editing.attendanceDate)}` : ""}
+        footer={
+          <>
+            <button type="button" className="btn-outline" onClick={() => setEditing(null)}>
+              Cancel
+            </button>
+            <button type="submit" form="attendance-form" className="btn-primary" disabled={submitting}>
+              {submitting ? "Saving..." : "Save correction"}
+            </button>
+          </>
+        }
+      >
+        {editing && (
+          <form id="attendance-form" onSubmit={saveCorrection} className="space-y-4">
+            <div>
+              <label className="label" htmlFor="edit-status">Status</label>
+              <select
+                id="edit-status"
+                className="input"
+                value={editing.status}
+                onChange={(e) => setEditing({ ...editing, status: e.target.value })}
+              >
+                {ATTENDANCE_STATUSES.map((status) => (
+                  <option key={status.value} value={status.value}>{status.label}</option>
+                ))}
+              </select>
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              {[["checkIn", "Check in"], ["checkOut", "Check out"]].map(([key, label]) => (
+                <div key={key}>
+                  <label className="label" htmlFor={`edit-${key}`}>{label}</label>
+                  <input
+                    id={`edit-${key}`}
+                    type="time"
+                    className="input"
+                    value={editing[key]}
+                    onChange={(e) => setEditing({ ...editing, [key]: e.target.value })}
+                  />
+                  {key === "checkOut" && (
+                    <NextDay show={isNextDay(editing.checkIn, editing.checkOut)} />
+                  )}
+                </div>
+              ))}
+            </div>
+            <div>
+              <label className="label" htmlFor="edit-remarks">Remarks</label>
+              <input
+                id="edit-remarks"
+                className="input"
+                value={editing.remarks}
+                onChange={(e) => setEditing({ ...editing, remarks: e.target.value })}
+              />
+            </div>
+            <div>
+              <label className="label" htmlFor="edit-reason">Reason for the correction *</label>
+              <input
+                id="edit-reason"
+                className="input"
+                required
+                value={editing.reason}
+                onChange={(e) => setEditing({ ...editing, reason: e.target.value })}
+              />
+              <p className="mt-1 text-xs text-ink-500 dark:text-ink-400">
+                Kept on record with your name and the old values.
+              </p>
+            </div>
+            <Notice>{editError}</Notice>
+          </form>
+        )}
+      </Modal>
     </div>
   );
 }

@@ -13,6 +13,11 @@ import EmployeeDetails, {
   EDITABLE_STATUSES,
   formatDate,
 } from "../components/employees/EmployeeDetails";
+import {
+  CorrectDetails,
+  RecordExit,
+  Transfer,
+} from "../components/employees/EmploymentChanges";
 import JoiningKitViewer from "../components/employees/JoiningKitViewer";
 
 const STATUS_OPTIONS = [
@@ -67,6 +72,9 @@ export default function Employees() {
   const [detailsLoading, setDetailsLoading] = useState(false);
   const [detailsError, setDetailsError] = useState("");
   const [kitEmployee, setKitEmployee] = useState(null);
+  // The open dialog for an approved employee: { type, employee }
+  const [change, setChange] = useState(null);
+  const [success, setSuccess] = useState("");
 
   useEffect(() => {
     setStatus(urlStatus);
@@ -164,6 +172,46 @@ export default function Employees() {
     }
   };
 
+  const handleDeleteDraft = async (employee) => {
+    const confirmed = window.confirm(
+      `Delete the draft of ${getName(employee)}? Its details and uploaded documents are removed for good.`
+    );
+
+    if (!confirmed) return;
+
+    try {
+      setActionLoading(employee._id);
+      setError("");
+      await api.delete(`/employees/${employee._id}`);
+
+      // The last one on this page: go back a page instead of showing it empty
+      if (employees.length === 1 && page > 1) setPage(page - 1);
+      else await fetchEmployees();
+    } catch (err) {
+      setError(
+        err.response?.data?.message || "Unable to delete the draft."
+      );
+    } finally {
+      setActionLoading("");
+    }
+  };
+
+  // The list holds only a few fields, so the full record is loaded first.
+  const openChange = async (type, employee) => {
+    try {
+      setError("");
+      setSuccess("");
+      const response = await api.get(`/employees/${employee._id}`);
+      setSelectedEmployee(null);
+      setChange({ type, employee: response.data.employee });
+    } catch (err) {
+      setError(err.response?.data?.message || "Unable to load employee details.");
+    }
+  };
+
+  const ChangeDialog =
+    change && { edit: CorrectDetails, transfer: Transfer, exit: RecordExit }[change.type];
+
   const changePage = (nextPage) => {
     if (nextPage >= 1 && nextPage <= pagination.totalPages) {
       setPage(nextPage);
@@ -195,7 +243,7 @@ export default function Employees() {
             <label className="label">Search employees</label>
             <input
               className="input w-full"
-              placeholder="Name or employee ID..."
+              placeholder="Name, employee ID, company or site..."
               value={search}
               onChange={(e) => setSearch(e.target.value)}
             />
@@ -232,6 +280,7 @@ export default function Employees() {
       </div>
 
       <Notice>{error}</Notice>
+      <Notice type="success">{success}</Notice>
 
       <div className="card overflow-hidden">
         <div className="overflow-x-auto">
@@ -341,6 +390,18 @@ export default function Employees() {
                             </Link>
                           )}
 
+                          {canManage && employee.status === "APPROVED" && (
+                            <button
+                              type="button"
+                              className="btn-primary !px-3 !py-1.5 text-xs"
+                              aria-label={`Edit ${name}`}
+                              onClick={() => openChange("edit", employee)}
+                            >
+                              <Icon name="edit" className="h-4 w-4" />
+                              Edit
+                            </button>
+                          )}
+
                           {(hasJoiningKit(employee) || !urlStatus) && (
                             <button
                               type="button"
@@ -356,6 +417,18 @@ export default function Employees() {
                             >
                               <Icon name="file" className="h-4 w-4" />
                               PDF
+                            </button>
+                          )}
+
+                          {employee.status === "DRAFT" && (
+                            <button
+                              type="button"
+                              className="btn-ghost !px-3 !py-1.5 text-xs text-red-600 disabled:opacity-50 dark:text-red-400"
+                              aria-label={`Delete draft of ${name}`}
+                              disabled={actionLoading === employee._id}
+                              onClick={() => handleDeleteDraft(employee)}
+                            >
+                              Delete
                             </button>
                           )}
 
@@ -447,6 +520,28 @@ export default function Employees() {
                 >
                   Close
                 </button>
+                {canManage && selectedEmployee.status === "APPROVED" && (
+                  <>
+                    {selectedEmployee.isActive && (
+                      <button
+                        type="button"
+                        className="btn-outline"
+                        onClick={() => openChange("transfer", selectedEmployee)}
+                      >
+                        <Icon name="swap" className="h-4 w-4" />
+                        Transfer
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      className="btn-outline !text-red-600 dark:!text-red-400"
+                      onClick={() => openChange("exit", selectedEmployee)}
+                    >
+                      <Icon name="exit" className="h-4 w-4" />
+                      Record exit
+                    </button>
+                  </>
+                )}
                 {isEditable(selectedEmployee) && (
                   <Link to={editLink(selectedEmployee)} className="btn-primary">
                     <Icon name="edit" className="h-4 w-4" />
@@ -475,6 +570,18 @@ export default function Employees() {
               <EmployeeDetails employee={selectedEmployee} />
             ) : null}
         </Modal>
+      )}
+
+      {ChangeDialog && (
+        <ChangeDialog
+          employee={change.employee}
+          onClose={() => setChange(null)}
+          onDone={(message) => {
+            setChange(null);
+            setSuccess(message);
+            fetchEmployees();
+          }}
+        />
       )}
 
       {kitEmployee && (

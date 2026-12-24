@@ -2,7 +2,11 @@
 import EmployeeCodeConfig from "../models/EmployeeCodeConfig.js";
 
 import { COMPANY_CODES as allowedCompanies } from "../config/companies.js";
-import { ensureEmployeeCodeConfigs } from "../services/employeeCodeService.js";
+import Employee from "../models/Employee.js";
+import {
+  ensureEmployeeCodeConfigs,
+  formatEmployeeCode,
+} from "../services/employeeCodeService.js";
 
 const isAuthorized = (req, res) => {
   if (!["SUPER_ADMIN", "ADMIN"].includes(req.admin?.role)) {
@@ -105,6 +109,16 @@ export const updateEmployeeCodeConfig = async (req, res) => {
       return res.status(400).json({
         success: false,
         message: "Please provide at least one configuration field to update",
+      });
+    }
+
+    const current = await EmployeeCodeConfig.findOne({ company }).lean();
+    const nextCode = current && formatEmployeeCode({ ...current, ...updates });
+
+    if (nextCode && (await Employee.exists({ employeeId: nextCode }))) {
+      return res.status(409).json({
+        success: false,
+        message: `${nextCode} already belongs to an employee. Please choose another next number.`,
       });
     }
 

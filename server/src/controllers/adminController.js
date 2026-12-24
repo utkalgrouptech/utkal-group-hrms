@@ -170,7 +170,8 @@ export const getAllAdmins = async (req, res) => {
 export const updateAdmin = async (req, res) => {
   try {
     const { id } = req.params;
-    const { name, password } = req.body;
+    const { name, email, password, isActive, assignedCompany, assignedSite } =
+      req.body;
 
     const currentRole = req.admin?.role;
 
@@ -215,11 +216,70 @@ export const updateAdmin = async (req, res) => {
     }
 
     // At least one field must be provided
-    if (name === undefined && password === undefined) {
+    if (
+      [name, email, password, isActive, assignedCompany, assignedSite].every(
+        (value) => value === undefined
+      )
+    ) {
       return res.status(400).json({
         success: false,
-        message: "Please provide a name or new password",
+        message: "Please provide the details to change",
       });
+    }
+
+    if (email !== undefined) {
+      const newEmail = String(email).trim().toLowerCase();
+
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(newEmail)) {
+        return res.status(400).json({
+          success: false,
+          message: "Please enter a valid email address",
+        });
+      }
+
+      if (await Admin.exists({ email: newEmail, _id: { $ne: id } })) {
+        return res.status(409).json({
+          success: false,
+          message: "An account with this email already exists",
+        });
+      }
+
+      targetAdmin.email = newEmail;
+    }
+
+    if (assignedCompany !== undefined || assignedSite !== undefined) {
+      if (targetAdmin.role !== "HR") {
+        return res.status(400).json({
+          success: false,
+          message: "Only Site HR accounts have a company and site",
+        });
+      }
+
+      const newCompany = assignedCompany ?? targetAdmin.assignedCompany;
+      const newSite = String(assignedSite ?? targetAdmin.assignedSite).trim();
+
+      if (!COMPANY_CODES.includes(newCompany) || !newSite) {
+        return res.status(400).json({
+          success: false,
+          message: "Site HR must have an assigned company and site",
+        });
+      }
+
+      targetAdmin.assignedCompany = newCompany;
+      targetAdmin.assignedSite = newSite;
+    }
+
+    if (isActive !== undefined) {
+      if (typeof isActive !== "boolean") {
+        return res.status(400).json({
+          success: false,
+          message: "isActive must be true or false",
+        });
+      }
+
+      // Enabling the account later must not bring old logins back.
+      if (targetAdmin.isActive && !isActive) targetAdmin.tokenVersion += 1;
+      targetAdmin.isActive = isActive;
     }
 
     if (name !== undefined) {
@@ -242,6 +302,7 @@ export const updateAdmin = async (req, res) => {
       }
 
       targetAdmin.password = await bcrypt.hash(password, 12);
+      targetAdmin.tokenVersion += 1;
     }
 
     await targetAdmin.save();

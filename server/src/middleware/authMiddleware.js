@@ -36,6 +36,14 @@ const admin = await Admin.findById(decoded.id).select("-password");
       });
     }
 
+    // The password was changed or the account disabled after this login
+    if ((decoded.v || 0) !== admin.tokenVersion) {
+      return res.status(401).json({
+        success: false,
+        message: "You have been signed out. Please sign in again.",
+      });
+    }
+
     // Attach admin details to request
     req.admin = admin;
 
@@ -43,7 +51,7 @@ const admin = await Admin.findById(decoded.id).select("-password");
   } catch (error) {
     return res.status(401).json({
       success: false,
-      message: "Invalid or expired authentication token.",
+      message: "Your session has ended. Please sign in again.",
     });
   }
 };

@@ -7,6 +7,10 @@ import Badge from "../components/ui/Badge";
 import CompanySelect from "../components/ui/CompanySelect";
 import Modal from "../components/ui/Modal";
 import Notice from "../components/ui/Notice";
+import Tabs from "../components/ui/Tabs";
+import Icon from "../components/ui/Icon";
+import PayAccounts from "../components/PayAccounts";
+import PayrollExport from "../components/PayrollExport";
 import { companyName } from "../data/companies";
 import { downloadFile } from "../utils/download";
 import { currentMonth, errorMessage, inr, titleCase } from "../utils/format";
@@ -50,28 +54,18 @@ export default function Payroll() {
       >
         {isHQ && (
           <>
-            <div role="tablist" className="flex rounded-lg border border-ink-200 bg-white p-1 dark:border-ink-700 dark:bg-ink-900">
-              {[["payslips", "Payslips"], ["salaries", "Salary setup"]].map(([key, label]) => (
-                <button
-                  key={key}
-                  role="tab"
-                  aria-selected={tab === key}
-                  onClick={() => setTab(key)}
-                  className={`rounded-md px-4 py-1.5 text-sm font-medium ${
-                    tab === key
-                      ? "bg-brand-gradient text-white"
-                      : "text-ink-500 dark:text-ink-300"
-                  }`}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
+            <Tabs
+              value={tab}
+              onChange={setTab}
+              tabs={[["payslips", "Payslips"], ["salaries", "Salary setup"], ["accounts", "Bank, PF and ESI"]]}
+            />
             <CompanySelect value={company} onChange={setCompany} />
           </>
         )}
       </PageHeader>
-      {tab === "salaries" ? <Salaries company={company} /> : <Payslips company={company} isHQ={isHQ} />}
+      {tab === "payslips" && <Payslips company={company} isHQ={isHQ} />}
+      {tab === "salaries" && <Salaries company={company} />}
+      {tab === "accounts" && <PayAccounts company={company} />}
     </div>
   );
 }
@@ -80,13 +74,16 @@ function Payslips({ company, isHQ }) {
   const [month, setMonth] = useState(currentMonth());
   const { data, error, loading, reload } = useApi(month ? `/payroll?${query({ month, company })}` : null);
   const payslips = data?.payslips || [];
-  const idsWith = (status) => payslips.filter((p) => p.status === status).map((p) => p._id);
+  // Salaries in a final settlement are paid from Exits & Settlement.
+  const idsWith = (status) => payslips.filter((p) => p.status === status && !p.exit).map((p) => p._id);
   const drafts = idsWith("DRAFT");
   const finalized = idsWith("FINALIZED");
+  const incomplete = payslips.filter((p) => p.status === "DRAFT" && p.unmarkedDays > 0).length;
 
   const [editing, setEditing] = useState(null);
   const [confirming, setConfirming] = useState(null); // { ids, status, title, text }
   const [busy, setBusy] = useState(false);
+  const [exporting, setExporting] = useState(false);
   const [actionError, setActionError] = useState("");
   const [result, setResult] = useState(null);
 
@@ -139,6 +136,9 @@ function Payslips({ company, isHQ }) {
         </div>
         {isHQ && (
           <div className="flex flex-wrap gap-2">
+            <button className="btn-outline" disabled={!month} onClick={() => setExporting(true)}>
+              <Icon name="download" size={16} /> Download sheets
+            </button>
             <button className="btn-outline" disabled={busy || !month} onClick={() => run(() => api.post("/payroll/generate", { month, company }))}>
               {busy ? "Working..." : payslips.length ? "Recalculate drafts" : "Generate payslips"}
             </button>
@@ -187,13 +187,16 @@ function Payslips({ company, isHQ }) {
                 <td className="p-4">{inr(slip.grossEarnings)}</td>
                 <td className="p-4">{inr(slip.totalDeductions)}</td>
                 <td className={`p-4 font-semibold ${slip.netPay < 0 ? "text-red-600" : "text-ink-900 dark:text-white"}`}>{inr(slip.netPay)}</td>
-                <td className="p-4"><Badge status={titleCase(slip.status)} /></td>
+                <td className="p-4">
+                  <Badge status={titleCase(slip.status)} />
+                  {slip.exit && <p className="mt-1 text-xs text-ink-400">Final settlement</p>}
+                </td>
                 <td className="p-4">
                   <div className="flex justify-end gap-2">
                     {isHQ && slip.status === "DRAFT" && (
                       <button className="btn-ghost !px-2 !py-1 text-xs" onClick={() => { setActionError(""); setEditing({ ...slip }); }}>Adjust</button>
                     )}
-                    {isHQ && slip.status === "FINALIZED" && (
+                    {isHQ && slip.status === "FINALIZED" && !slip.exit && (
                       <button className="btn-ghost !px-2 !py-1 text-xs" onClick={() => confirm([slip._id], "DRAFT", "Reopen this payslip?", "It goes back to draft so it can be changed.")}>Reopen</button>
                     )}
                     <button
@@ -217,6 +220,10 @@ function Payslips({ company, isHQ }) {
           </tbody>
         </table>
       </div>
+
+      {exporting && (
+        <PayrollExport month={month} company={company} onClose={() => setExporting(false)} />
+      )}
 
       <Modal
         open={!!editing}
@@ -264,6 +271,14 @@ function Payslips({ company, isHQ }) {
         }
       >
         <p className="mb-3 text-sm text-ink-600 dark:text-ink-300">{confirming?.text}</p>
+        {confirming?.status === "FINALIZED" && incomplete > 0 && (
+          <div className="mb-3">
+            <Notice type="warning">
+              {incomplete} payslip(s) have days with no attendance marked. Those days are
+              not paid. If attendance changed since, choose Recalculate drafts first.
+            </Notice>
+          </div>
+        )}
         <Notice>{actionError}</Notice>
       </Modal>
     </>

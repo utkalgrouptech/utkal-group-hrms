@@ -47,6 +47,20 @@ const adminSchema = new mongoose.Schema(
       type: Boolean,
       default: true,
     },
+
+    // Reminders shown in the bell. Anything not saved is on.
+    notifications: {
+      applications: { type: Boolean, default: true },
+      leaveRequests: { type: Boolean, default: true },
+      attendanceAlerts: { type: Boolean, default: true },
+      payrollReminders: { type: Boolean, default: true },
+    },
+
+    // Raised to sign the account out everywhere. Logins carry this number.
+    tokenVersion: {
+      type: Number,
+      default: 0,
+    },
   },
   {
     timestamps: true,

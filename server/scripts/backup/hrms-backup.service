@@ -1,0 +1,8 @@
+[Unit]
+Description=Back up the Utkal Group HRMS database and documents
+After=mongod.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/hrms-backup
+Nice=10

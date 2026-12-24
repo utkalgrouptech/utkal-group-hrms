@@ -1,5 +1,5 @@
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import PageHeader from "../components/ui/PageHeader";
 import Notice from "../components/ui/Notice";
 import StatCard from "../components/ui/StatCard";
@@ -12,6 +12,8 @@ import {
   getMissingRequiredDocuments,
 } from "../../server/src/config/requiredDocuments.js";
 import { useAuth, ROLES } from "../context/AuthContext";
+
+const PAGE_SIZE = 50;
 
 const STATUS_STYLES = {
   SUBMITTED: "bg-brand-50 text-brand-700 dark:bg-brand-950 dark:text-brand-300",
@@ -71,7 +73,14 @@ export default function DocumentVerification() {
   const [selectedEmployee, setSelectedEmployee] = useState(null);
   const [documents, setDocuments] = useState([]);
 
+  const [counts, setCounts] = useState({});
+  const [page, setPage] = useState(1);
+  const [totalFound, setTotalFound] = useState(0);
+  const [hasMore, setHasMore] = useState(false);
+  const latestList = useRef(0);
+
   const [loading, setLoading] = useState(true);
+  const [listLoading, setListLoading] = useState(false);
   const [documentsLoading, setDocumentsLoading] = useState(false);
   const [actionLoading, setActionLoading] = useState(false);
 
@@ -79,48 +88,67 @@ export default function DocumentVerification() {
   const [success, setSuccess] = useState("");
 
   const [search, setSearch] = useState("");
+  const [searchText, setSearchText] = useState(""); // search, once typing pauses
   const [statusFilter, setStatusFilter] = useState("ALL");
 
   const [rejectingDocument, setRejectingDocument] = useState(null);
   const [rejectionRemarks, setRejectionRemarks] = useState("");
 
-  const loadEmployees = useCallback(async () => {
-    try {
-      setError("");
-      setLoading(true);
+  // The open form that sends back or rejects the whole application
+  const [decision, setDecision] = useState(null); // { type, remarks }
 
-      const response = await api.get("/employees", {
-        params: {
-          page: 1,
-          limit: 1000,
-        },
-      });
+  // The server searches and filters, so no application is left out however
+  // many there are. `append` adds the next page to the list.
+  const loadEmployees = useCallback(
+    async (nextPage = 1, append = false) => {
+      const request = ++latestList.current;
 
-      const employeeList = response.data.employees || [];
+      try {
+        setError("");
+        setListLoading(true);
 
-      setEmployees(employeeList);
+        const [list, stats] = await Promise.all([
+          api.get("/employees", {
+            params: {
+              page: nextPage,
+              limit: PAGE_SIZE,
+              search: searchText || undefined,
+              status: statusFilter === "ALL" ? undefined : statusFilter,
+            },
+          }),
+          api.get("/employees/verification-stats"),
+        ]);
 
-      if (selectedEmployee?._id) {
-        const updatedEmployee = employeeList.find(
-          (employee) =>
-            String(employee._id) === String(selectedEmployee._id)
+        // Ignore a slow reply for a search the user has already changed
+        if (request !== latestList.current) return;
+
+        const found = list.data.employees || [];
+        setEmployees((previous) => {
+          if (!append) return found;
+          const shown = new Set(previous.map((employee) => employee._id));
+          return [...previous, ...found.filter((employee) => !shown.has(employee._id))];
+        });
+        setPage(nextPage);
+        setTotalFound(list.data.totalEmployees || 0);
+        setHasMore(nextPage < (list.data.totalPages || 1));
+        setCounts(stats.data.byStatus);
+      } catch (err) {
+        if (request !== latestList.current) return;
+        console.error("Employee verification list error:", err);
+
+        setError(
+          err.response?.data?.message ||
+            "Unable to load employee applications."
         );
-
-        if (updatedEmployee) {
-          setSelectedEmployee(updatedEmployee);
+      } finally {
+        if (request === latestList.current) {
+          setListLoading(false);
+          setLoading(false);
         }
       }
-    } catch (err) {
-      console.error("Employee verification list error:", err);
-
-      setError(
-        err.response?.data?.message ||
-          "Unable to load employee applications."
-      );
-    } finally {
-      setLoading(false);
-    }
-  }, [selectedEmployee?._id]);
+    },
+    [searchText, statusFilter]
+  );
 
   const loadDocuments = useCallback(async (employeeId) => {
     if (!employeeId) return;
@@ -148,6 +176,11 @@ export default function DocumentVerification() {
   }, []);
 
   useEffect(() => {
+    const timer = setTimeout(() => setSearchText(search.trim()), 300);
+    return () => clearTimeout(timer);
+  }, [search]);
+
+  useEffect(() => {
     if (isAuthorized) {
       loadEmployees();
     } else {
@@ -160,6 +193,7 @@ export default function DocumentVerification() {
     setDocuments([]);
     setRejectingDocument(null);
     setRejectionRemarks("");
+    setDecision(null);
     setSuccess("");
     setError("");
 
@@ -169,8 +203,16 @@ export default function DocumentVerification() {
   const refreshCurrentEmployee = async () => {
     await loadEmployees();
 
+    // Loaded on its own, because it may no longer match the search
     if (selectedEmployee?._id) {
-      await loadDocuments(selectedEmployee._id);
+      const employeeId = selectedEmployee._id;
+      const [response] = await Promise.all([
+        api.get(`/employees/${employeeId}`),
+        loadDocuments(employeeId),
+      ]);
+      setSelectedEmployee((current) =>
+        current?._id === employeeId ? response.data.employee : current
+      );
     }
   };
 
@@ -221,31 +263,11 @@ export default function DocumentVerification() {
         }
       );
 
-      if (status === "REJECTED") {
-        try {
-          await api.patch(
-            `/employees/${selectedEmployee._id}/request-correction`,
-            {
-              remarks: `${documentLabel(document, selectedEmployee.educationDetails)}: ${remarks}`,
-            }
-          );
-
-          setSuccess(
-            "Document rejected. Employee application sent back for correction."
-          );
-        } catch (correctionError) {
-          console.error(
-            "Correction request error:",
-            correctionError
-          );
-
-          setSuccess(
-            "Document rejected, but the employee application could not be moved to correction. Please refresh and check its status."
-          );
-        }
-      } else {
-        setSuccess("Document verified successfully.");
-      }
+      setSuccess(
+        status === "REJECTED"
+          ? "Document rejected. When you have checked everything, use Send Back for Correction."
+          : "Document verified successfully."
+      );
 
       setRejectingDocument(null);
       setRejectionRemarks("");
@@ -257,6 +279,54 @@ export default function DocumentVerification() {
       setError(
         err.response?.data?.message ||
           "Unable to update document status."
+      );
+    } finally {
+      setActionLoading(false);
+    }
+  };
+
+  // Rejected documents that have no newer copy, as the remarks for Site HR.
+  const rejectedDocuments = documents.filter(
+    (document) =>
+      document.status === "REJECTED" &&
+      !documents.some(
+        (other) =>
+          other._id !== document._id &&
+          other.documentName === document.documentName &&
+          ["UPLOADED", "VERIFIED"].includes(other.status)
+      )
+  );
+  const rejectionSummary = rejectedDocuments
+    .map(
+      (document) =>
+        `${documentLabel(document, selectedEmployee?.educationDetails)}: ${document.remarks}`
+    )
+    .join("\n");
+
+  const submitDecision = async () => {
+    const remarks = decision.remarks.trim();
+    const rejecting = decision.type === "REJECT";
+
+    try {
+      setActionLoading(true);
+      setError("");
+      setSuccess("");
+
+      await api.patch(
+        `/employees/${selectedEmployee._id}/${rejecting ? "reject" : "request-correction"}`,
+        rejecting ? { rejectionReason: remarks } : { remarks }
+      );
+
+      setDecision(null);
+      setSuccess(
+        rejecting
+          ? "Application rejected."
+          : "Application sent back to Site HR for correction."
+      );
+      await refreshCurrentEmployee();
+    } catch (err) {
+      setError(
+        err.response?.data?.message || "Unable to update the application."
       );
     } finally {
       setActionLoading(false);
@@ -436,50 +506,6 @@ export default function DocumentVerification() {
     }
   };
 
-  const filteredEmployees = employees.filter((employee) => {
-    const employeeName =
-      employee.personalDetails?.name || "";
-
-    const employeeCode = employee.employeeId || "";
-
-    const company =
-      companyName(employee.employmentDetails?.company);
-
-    const site =
-      employee.employmentDetails?.clientSite || "";
-
-    const matchesSearch = [
-      employeeName,
-      employeeCode,
-      company,
-      site,
-    ]
-      .join(" ")
-      .toLowerCase()
-      .includes(search.toLowerCase());
-
-    const matchesStatus =
-      statusFilter === "ALL" || employee.status === statusFilter;
-
-    return matchesSearch && matchesStatus;
-  });
-
-  const pendingCount = employees.filter(
-    (employee) => employee.status === "SUBMITTED"
-  ).length;
-
-  const verificationCount = employees.filter(
-    (employee) => employee.status === "UNDER_VERIFICATION"
-  ).length;
-
-  const correctionCount = employees.filter(
-    (employee) => employee.status === "CORRECTION_REQUIRED"
-  ).length;
-
-  const approvedCount = employees.filter(
-    (employee) => employee.status === "APPROVED"
-  ).length;
-
   if (!isAuthorized) {
     return (
       <div className="card p-8 text-center">
@@ -527,10 +553,10 @@ export default function DocumentVerification() {
 
       {/* Statistics */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <StatCard label="Submitted Applications" value={pendingCount} icon="send" />
-        <StatCard label="Under Verification" value={verificationCount} icon="clipboard-check" accent="orange" />
-        <StatCard label="Correction Required" value={correctionCount} icon="alert" accent="red" />
-        <StatCard label="Approved Employees" value={approvedCount} icon="check" accent="green" />
+        <StatCard label="Submitted Applications" value={counts.SUBMITTED ?? 0} icon="send" />
+        <StatCard label="Under Verification" value={counts.UNDER_VERIFICATION ?? 0} icon="clipboard-check" accent="orange" />
+        <StatCard label="Correction Required" value={counts.CORRECTION_REQUIRED ?? 0} icon="alert" accent="red" />
+        <StatCard label="Approved Employees" value={counts.APPROVED ?? 0} icon="check" accent="green" />
       </div>
 
       {/* Messages */}
@@ -573,11 +599,18 @@ export default function DocumentVerification() {
                 Correction Required
               </option>
               <option value="APPROVED">Approved</option>
+              <option value="REJECTED">Rejected</option>
             </select>
+
+            <p className="mt-3 text-xs text-ink-500 dark:text-ink-400" role="status">
+              {listLoading
+                ? "Loading..."
+                : `Showing ${employees.length} of ${totalFound}`}
+            </p>
           </div>
 
           <div className="max-h-[650px] divide-y divide-ink-100 overflow-y-auto dark:divide-ink-800">
-            {filteredEmployees.length === 0 ? (
+            {employees.length === 0 ? (
               <div className="p-8 text-center">
                 <p className="text-sm font-medium text-ink-600 dark:text-ink-300">
                   No applications found.
@@ -588,7 +621,7 @@ export default function DocumentVerification() {
                 </p>
               </div>
             ) : (
-              filteredEmployees.map((employee) => {
+              employees.map((employee) => {
                 const active =
                   selectedEmployee?._id === employee._id;
 
@@ -630,6 +663,19 @@ export default function DocumentVerification() {
                   </button>
                 );
               })
+            )}
+
+            {hasMore && (
+              <div className="p-4 text-center">
+                <button
+                  type="button"
+                  className="btn-outline !text-xs"
+                  disabled={listLoading}
+                  onClick={() => loadEmployees(page + 1, true)}
+                >
+                  {listLoading ? "Loading..." : "Show more"}
+                </button>
+              </div>
             )}
           </div>
         </div>
@@ -717,9 +763,18 @@ export default function DocumentVerification() {
                     Correction Required
                   </p>
 
-                  <p className="mt-1">
+                  <p className="mt-1 whitespace-pre-line">
                     {selectedEmployee.correctionRemarks ||
                       "The Site HR needs to correct the rejected documents and resubmit the application."}
+                  </p>
+                </div>
+              )}
+
+              {selectedEmployee.status === "REJECTED" && (
+                <div className="rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700 dark:border-red-900 dark:bg-red-950/30 dark:text-red-300">
+                  <p className="font-semibold">Application Rejected</p>
+                  <p className="mt-1 whitespace-pre-line">
+                    {selectedEmployee.rejectionReason || "No reason recorded."}
                   </p>
                 </div>
               )}
@@ -887,6 +942,105 @@ export default function DocumentVerification() {
                   answers={selectedEmployee.joiningChecklist}
                   onAnswer={saveChecklistAnswer}
                 />
+              )}
+
+              {["SUBMITTED", "UNDER_VERIFICATION", "REJECTED"].includes(
+                selectedEmployee.status
+              ) && (
+                <div
+                  className={`rounded-lg border p-4 ${
+                    rejectedDocuments.length > 0 && selectedEmployee.status !== "REJECTED"
+                      ? "border-amber-300 bg-amber-50 dark:border-amber-900 dark:bg-amber-950/30"
+                      : "border-ink-200 dark:border-ink-700"
+                  }`}
+                >
+                  <h3 className="card-title">
+                    {selectedEmployee.status === "REJECTED"
+                      ? "Reopen Application"
+                      : "Something Wrong?"}
+                  </h3>
+                  <p className="mt-1 text-xs text-ink-600 dark:text-ink-300">
+                    {selectedEmployee.status === "REJECTED"
+                      ? "Send it back to Site HR, who can correct and submit it again."
+                      : selectedEmployee.status === "SUBMITTED"
+                        ? "Start verification to send the form back, or reject the application."
+                        : rejectedDocuments.length > 0
+                          ? `${rejectedDocuments.length} rejected document(s). Site HR can upload them again only after you send the application back.`
+                          : "Send the form back if any detail or document is wrong, or reject the application."}
+                  </p>
+
+                  {decision ? (
+                    <div className="mt-3">
+                      <label className="label" htmlFor="decision-remarks">
+                        {decision.type === "REJECT"
+                          ? "Reason for rejecting the application *"
+                          : "What should Site HR correct? *"}
+                      </label>
+                      <textarea
+                        id="decision-remarks"
+                        className="input"
+                        rows={4}
+                        value={decision.remarks}
+                        onChange={(event) =>
+                          setDecision({ ...decision, remarks: event.target.value })
+                        }
+                      />
+                      <div className="mt-3 flex flex-wrap gap-2">
+                        <button
+                          type="button"
+                          className={`${decision.type === "REJECT" ? "btn-danger" : "btn-primary"} !text-xs`}
+                          disabled={actionLoading || !decision.remarks.trim()}
+                          onClick={submitDecision}
+                        >
+                          {actionLoading
+                            ? "Please wait..."
+                            : decision.type === "REJECT"
+                              ? "Confirm Rejection of Application"
+                              : "Send Back"}
+                        </button>
+                        <button
+                          type="button"
+                          className="btn-outline !text-xs"
+                          disabled={actionLoading}
+                          onClick={() => setDecision(null)}
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="mt-3 flex flex-wrap gap-2">
+                      {selectedEmployee.status !== "SUBMITTED" && (
+                        <button
+                          type="button"
+                          className="btn-outline !text-xs"
+                          disabled={actionLoading || documentsLoading}
+                          onClick={() =>
+                            setDecision({
+                              type: "CORRECT",
+                              remarks:
+                                selectedEmployee.status === "REJECTED"
+                                  ? ""
+                                  : rejectionSummary,
+                            })
+                          }
+                        >
+                          Send Back for Correction
+                        </button>
+                      )}
+                      {selectedEmployee.status !== "REJECTED" && (
+                        <button
+                          type="button"
+                          className="btn-danger !text-xs"
+                          disabled={actionLoading}
+                          onClick={() => setDecision({ type: "REJECT", remarks: "" })}
+                        >
+                          Reject Application
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </div>
               )}
 
               {selectedEmployee.status === "UNDER_VERIFICATION" && (

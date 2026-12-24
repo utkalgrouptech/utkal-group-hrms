@@ -4,6 +4,8 @@ import Employee from "../models/Employee.js";
 import Leave from "../models/Leave.js";
 import Payslip from "../models/Payslip.js";
 import Salary from "../models/Salary.js";
+import PayAccount from "../models/PayAccount.js";
+import { PAYROLL_EXPORTS } from "../services/payrollExports.js";
 import { calculatePay, withTotals } from "../services/payrollService.js";
 import { createPayslipPdf } from "../services/payslipPdf.js";
 import { HttpError, handle } from "../utils/http.js";
@@ -80,6 +82,98 @@ export const saveSalary = handle(async (req, res) => {
   });
 
   res.json({ success: true, message: "Salary saved", salary });
+});
+
+// ---- Bank, PF and ESI numbers ----
+
+const ACCOUNT_FIELDS = ["accountHolder", "accountNumber", "ifsc", "bankName", "uan", "esiNumber"];
+
+export const getPayAccounts = handle(async (req, res) => {
+  const employees = await Employee.find({
+    isActive: true,
+    status: "APPROVED",
+    ...toEmployeeFilter(siteFilter(req.admin, req.query)),
+  })
+    .select("employeeId personalDetails.name employmentDetails")
+    .sort({ employeeId: 1 });
+
+  const accounts = await PayAccount.find({ employee: { $in: employees.map((e) => e._id) } });
+  const byEmployee = new Map(accounts.map((account) => [String(account.employee), account]));
+
+  res.json({
+    success: true,
+    accounts: employees.map((employee) => ({
+      ...employeeSnapshot(employee),
+      account: byEmployee.get(String(employee._id)) || null,
+    })),
+  });
+});
+
+export const savePayAccount = handle(async (req, res) => {
+  const employee = await findScopedEmployee(req.admin, req.params.employeeId);
+  const values = Object.fromEntries(
+    ACCOUNT_FIELDS.map((key) => {
+      const value = req.body[key] ?? "";
+      if (typeof value !== "string") throw new HttpError(400, "Please enter the details as text");
+      // Spaces and dashes are often typed inside these numbers.
+      return [key, ["accountHolder", "bankName"].includes(key) ? value.trim() : value.replace(/[\s-]/g, "").toUpperCase()];
+    })
+  );
+  if (Boolean(values.accountNumber) !== Boolean(values.ifsc)) {
+    throw new HttpError(400, "Enter the account number and the IFSC together");
+  }
+
+  // One number belongs to one person; a shared one is nearly always a typing
+  // mistake, or a salary going to the wrong account.
+  for (const [key, label] of [["accountNumber", "bank account"], ["uan", "UAN"], ["esiNumber", "ESI number"]]) {
+    const other =
+      values[key] && (await PayAccount.findOne({ [key]: values[key], employee: { $ne: employee._id } }));
+    if (other) {
+      const owner = await Employee.findById(other.employee).select("employeeId personalDetails.name");
+      throw new HttpError(
+        409,
+        `This ${label} is already saved for ${owner?.personalDetails?.name || "another employee"} (${owner?.employeeId || "—"})`
+      );
+    }
+  }
+
+  const account =
+    (await PayAccount.findOne({ employee: employee._id })) || new PayAccount({ employee: employee._id });
+  account.set({ ...values, updatedBy: req.admin._id });
+  await account.save();
+
+  res.json({ success: true, message: "Pay details saved", account });
+});
+
+// Figures for the bank, PF, ESI and salary register sheets.
+export const exportPayroll = handle(async (req, res) => {
+  const month = requireMonth(req.query.month);
+  const type = String(req.query.type);
+  const sheet = Object.hasOwn(PAYROLL_EXPORTS, type) && PAYROLL_EXPORTS[type];
+  if (!sheet) throw new HttpError(400, "Unknown export");
+
+  const slips = await Payslip.find({
+    ...siteFilter(req.admin, req.query),
+    month,
+    status: { $in: ["FINALIZED", "PAID"] },
+  })
+    .sort({ company: 1, employeeName: 1 })
+    .lean();
+  const wanted = slips.filter(sheet.wanted);
+  const accounts = await PayAccount.find({
+    employee: { $in: wanted.map((slip) => slip.employee) },
+  }).lean();
+  const byEmployee = new Map(accounts.map((account) => [String(account.employee), account]));
+
+  res.json({
+    success: true,
+    month,
+    finalized: slips.length,
+    ...sheet.build(
+      wanted.map((slip) => ({ slip, account: byEmployee.get(String(slip.employee)) })),
+      month
+    ),
+  });
 });
 
 // ---- Payslips ----
@@ -240,7 +334,8 @@ export const setPayslipStatus = handle(async (req, res) => {
     throw new HttpError(400, "Select at least one payslip");
   }
 
-  const filter = { _id: { $in: ids }, status: transition.from };
+  // A salary in a final settlement is reopened and paid there.
+  const filter = { _id: { $in: ids }, status: transition.from, exit: null };
   if (status === "FINALIZED") filter.netPay = { $gte: 0 };
 
   const now = new Date();
@@ -254,7 +349,10 @@ export const setPayslipStatus = handle(async (req, res) => {
 
   res.json({
     success: true,
-    message: `${result.modifiedCount} payslip(s) updated`,
+    message:
+      result.modifiedCount < ids.length
+        ? `${result.modifiedCount} of ${ids.length} payslip(s) updated. Salaries in a final settlement are handled in Exits & Settlement.`
+        : `${result.modifiedCount} payslip(s) updated`,
     updated: result.modifiedCount,
   });
 });

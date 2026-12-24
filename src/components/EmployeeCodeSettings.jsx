@@ -6,7 +6,7 @@ import Notice from "./ui/Notice";
 import { companyName } from "../data/companies";
 import { errorMessage } from "../utils/format";
 
-// Must match generateEmployeeId in server/src/controllers/employeeController.js
+// Must match formatEmployeeCode in server/src/services/employeeCodeService.js
 const example = ({ prefix, separator, nextNumber, paddingLength }) =>
   `${prefix}${separator || ""}${String(nextNumber).padStart(Number(paddingLength) || 0, "0")}`;
 

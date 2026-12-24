@@ -4,6 +4,7 @@ import { fileURLToPath } from "url";
 import { companyName } from "../config/companies.js";
 import { dateInWords } from "../utils/dateInWords.js";
 import { joiningKitTitle } from "../utils/joiningKitName.js";
+import { jobAtJoining } from "./employeeHistory.js";
 import { NAVY, renderPdf } from "./pdf.js";
 import * as text from "./joiningKitText.js";
 import {
@@ -43,7 +44,7 @@ const findImage = (employee, names) => {
 
 const buildKit = (data, images) => {
   const personal = data.personalDetails || {};
-  const job = data.employmentDetails || {};
+  const job = jobAtJoining(data);
   const present = data.addresses?.present || {};
   const permanent = data.addresses?.permanent || {};
   const family = data.familyDetails || {};
@@ -421,7 +422,7 @@ export const createJoiningKitBuffer = async (employee) => {
     renderPdf({
       info: { title: joiningKitTitle(data), author: "Utkal Group" },
       defaultStyle: { font: "Roboto", fontSize: 9.5, lineHeight: 1.15, color: "#1F2937" },
-      header: kitHeader(companyName(data.employmentDetails?.company)),
+      header: kitHeader(companyName(jobAtJoining(data).company)),
       background: kitBackground,
       content: buildKit(data, images),
     });

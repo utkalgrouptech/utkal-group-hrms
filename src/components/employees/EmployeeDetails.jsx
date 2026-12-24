@@ -24,6 +24,14 @@ const DOCUMENT_STATUS = {
   REJECTED: "Rejected",
 };
 
+const HISTORY = {
+  EDIT: "Details corrected",
+  TRANSFER: "Transferred",
+  EXIT: "Exit recorded, last working day",
+  EXIT_CANCELLED: "Exit cancelled",
+  REJOINED: "Rejoined",
+};
+
 const yesNo = (value) => (value ? "Yes" : "No");
 const joinText = (...parts) => parts.filter(Boolean).join(", ");
 const addressText = (address = {}) =>
@@ -205,6 +213,27 @@ export default function EmployeeDetails({ employee }) {
             <span className="font-medium">{item.name || "—"}</span>
             <span className="text-right">{joinText(item.relationship, item.occupation)}</span>
           </>
+        )}
+      </List>
+
+      <List title="History" items={[...(employee.history || [])].reverse()}>
+        {(item) => (
+          <div className="min-w-0">
+            <p className="font-medium">
+              {HISTORY[item.type]}
+              {item.date && `, ${formatDate(item.date)}`}
+            </p>
+            {(item.changes || []).map((change) => (
+              <p key={change.label} className="mt-1 text-xs">
+                {change.label}: {change.from && `${change.from} → `}
+                {change.to || "removed"}
+              </p>
+            ))}
+            {item.note && <p className="mt-1 text-xs">{item.note}</p>}
+            <p className="mt-1 text-xs text-ink-400">
+              By {item.byName || "HQ"} on {formatDate(item.at)}
+            </p>
+          </div>
         )}
       </List>
 

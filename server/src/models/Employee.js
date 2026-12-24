@@ -159,6 +159,31 @@ const assetSchema = new Schema(
   { _id: false }
 );
 
+// Corrections, transfers and exits after approval, oldest first
+const historySchema = new Schema(
+  {
+    type: {
+      type: String,
+      enum: ["EDIT", "TRANSFER", "EXIT", "EXIT_CANCELLED", "REJOINED"],
+      required: true,
+    },
+    date: { type: String, default: "" }, // when it takes effect, YYYY-MM-DD
+    note: { type: String, default: "" },
+    changes: [{ _id: false, label: String, from: String, to: String }],
+    previousJob: {
+      type: new Schema(
+        { company: String, clientSite: String, siteLocation: String, designation: String },
+        { _id: false }
+      ),
+      default: undefined,
+    },
+    by: { type: Schema.Types.ObjectId, ref: "Admin" },
+    byName: String,
+    at: { type: Date, default: Date.now },
+  },
+  { _id: false }
+);
+
 const employeeSchema = new Schema(
   {
     // Employee identification
@@ -514,6 +539,8 @@ approvalExceptionAt: {
   type: Date,
   default: null,
 },
+
+    history: [historySchema],
 
     isActive: {
   type: Boolean,

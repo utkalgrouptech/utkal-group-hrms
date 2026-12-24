@@ -7,6 +7,8 @@ import Badge from "../components/ui/Badge";
 import EmployeeSelect from "../components/ui/EmployeeSelect";
 import Modal from "../components/ui/Modal";
 import Notice from "../components/ui/Notice";
+import Tabs from "../components/ui/Tabs";
+import LeaveBalances from "../components/LeaveBalances";
 import { companyName } from "../data/companies";
 import { errorMessage, formatDay, titleCase, todayStr } from "../utils/format";
 
@@ -26,10 +28,25 @@ const emptyForm = () => ({
   reason: "",
 });
 
+// The balance already counts waiting requests, including the one being decided.
+function BalanceLine({ balance, deciding }) {
+  if (!balance) return null;
+  const { available } = balance;
+  const days = (count) => `${count} day${count === 1 ? "" : "s"}`;
+  return (
+    <p className="mt-1 text-xs text-ink-600 dark:text-ink-300">
+      {available < 0
+        ? `${deciding ? "With this request, paid" : "Paid"} leave is over the limit by ${days(-available)}.`
+        : `Paid leave ${deciding ? "left after this request" : "available"}: ${days(available)}`}
+    </p>
+  );
+}
+
 export default function Leaves() {
   const { user } = useAuth();
   const isHQ = user.role !== ROLES.HR;
 
+  const [tab, setTab] = useState("requests");
   const [status, setStatus] = useState("");
   const { data, error, loading, reload } = useApi(`/leaves${status ? `?status=${status}` : ""}`);
   const leaves = data?.leaves || [];
@@ -37,9 +54,19 @@ export default function Leaves() {
   const [form, setForm] = useState(null);
   const [decision, setDecision] = useState(null); // { leave, action }
   const [remarks, setRemarks] = useState("");
+  const [asUnpaid, setAsUnpaid] = useState(false);
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState("");
   const [success, setSuccess] = useState("");
+
+  // The balance shown in the open dialog, for the month the leave starts in
+  const leave = form || (decision?.action === "APPROVED" ? decision.leave : null);
+  const { data: balances } = useApi(
+    leave?.employee && leave.startDate
+      ? `/leaves/balances?month=${leave.startDate.slice(0, 7)}`
+      : null
+  );
+  const balance = balances?.balances.find((row) => row.employee === leave?.employee);
 
   const save = async (request, done) => {
     try {
@@ -63,6 +90,7 @@ export default function Leaves() {
 
   const openDecision = (leave, action) => {
     setRemarks("");
+    setAsUnpaid(false);
     setFormError("");
     setDecision({ leave, action });
   };
@@ -74,7 +102,7 @@ export default function Leaves() {
       () =>
         action === "CANCELLED"
           ? api.patch(`/leaves/${leave._id}/cancel`)
-          : api.patch(`/leaves/${leave._id}/review`, { status: action, remarks }),
+          : api.patch(`/leaves/${leave._id}/review`, { status: action, remarks, asUnpaid }),
       () => setDecision(null)
     );
   };
@@ -85,17 +113,24 @@ export default function Leaves() {
   return (
     <div className="space-y-6">
       <PageHeader title="Leaves" subtitle="Request, approve and track employee leave.">
-        <select
-          className="input max-w-[180px]"
-          aria-label="Status"
-          value={status}
-          onChange={(e) => setStatus(e.target.value)}
-        >
-          <option value="">All statuses</option>
-          {["PENDING", "APPROVED", "REJECTED", "CANCELLED"].map((s) => (
-            <option key={s} value={s}>{titleCase(s)}</option>
-          ))}
-        </select>
+        <Tabs
+          value={tab}
+          onChange={setTab}
+          tabs={[["requests", "Requests"], ["balances", "Balances"]]}
+        />
+        {tab === "requests" && (
+          <select
+            className="input max-w-[180px]"
+            aria-label="Status"
+            value={status}
+            onChange={(e) => setStatus(e.target.value)}
+          >
+            <option value="">All statuses</option>
+            {["PENDING", "APPROVED", "REJECTED", "CANCELLED"].map((s) => (
+              <option key={s} value={s}>{titleCase(s)}</option>
+            ))}
+          </select>
+        )}
         <button
           className="btn-primary"
           onClick={() => {
@@ -111,7 +146,9 @@ export default function Leaves() {
       <Notice>{error}</Notice>
       <Notice type="success">{success}</Notice>
 
-      <div className="card overflow-x-auto">
+      {tab === "balances" && <LeaveBalances />}
+
+      {tab === "requests" && <div className="card overflow-x-auto">
         <table className="w-full min-w-[820px] text-sm">
           <thead>
             <tr className="table-head">
@@ -175,7 +212,7 @@ export default function Leaves() {
             )}
           </tbody>
         </table>
-      </div>
+      </div>}
 
       <Modal
         open={!!form}
@@ -199,6 +236,7 @@ export default function Leaves() {
               <select id="leave-type" className="input" value={form.type} onChange={set("type")}>
                 {LEAVE_TYPES.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
               </select>
+              <BalanceLine balance={balance} />
             </div>
             <div className="grid grid-cols-2 gap-3">
               <div>
@@ -238,6 +276,15 @@ export default function Leaves() {
               {decision.leave.employeeName}: {typeLabel(decision.leave.type)},{" "}
               {formatDay(decision.leave.startDate)} – {formatDay(decision.leave.endDate)}
             </p>
+            {decision.action === "APPROVED" && decision.leave.type !== "UNPAID" && (
+              <div>
+                <BalanceLine balance={balance} deciding />
+                <label className="mt-3 flex items-center gap-2 text-ink-700 dark:text-ink-200">
+                  <input type="checkbox" checked={asUnpaid} onChange={(e) => setAsUnpaid(e.target.checked)} />
+                  Approve as unpaid leave
+                </label>
+              </div>
+            )}
             {decision.action !== "CANCELLED" && (
               <div>
                 <label className="label" htmlFor="leave-remarks">

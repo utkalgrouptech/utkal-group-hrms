@@ -16,6 +16,7 @@ const TITLES = {
   "/leaves": "Leaves",
   "/tasks": "Tasks",
   "/payroll": "Payroll",
+  "/exits": "Exits & Settlement",
   "/reports": "Attendance Reports",
   "/settings": "Settings",
 };

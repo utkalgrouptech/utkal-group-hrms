@@ -4,6 +4,8 @@ import {
   createEmployee,
   getAllEmployees,
     getAttendanceRoster,
+    getVerificationStats,
+    deleteDraft,
     getEmployeeById,
     updateEmployee,
     deactivateEmployee,
@@ -26,6 +28,10 @@ import {
          generateEmployeeJoiningKit,
          downloadEmployeeJoiningKit,
 } from "../controllers/employeeController.js";
+import {
+  correctDetails,
+  transferEmployee,
+} from "../controllers/employmentController.js";
 import authMiddleware from "../middleware/authMiddleware.js";
 import employeeAccessMiddleware from "../middleware/employeeAccessMiddleware.js";
 import { requireHQ } from "../utils/http.js";
@@ -42,9 +48,17 @@ router.get("/", getAllEmployees);
 
 router.get("/attendance-roster", getAttendanceRoster);
 
+router.get("/verification-stats", requireHQ, getVerificationStats);
+
 router.get("/:id", getEmployeeById);
 
+router.delete("/:id", deleteDraft);
+
 router.put("/:id", updateEmployee);
+
+// Changes after approval
+router.patch("/:id/details", requireHQ, correctDetails);
+router.post("/:id/transfer", requireHQ, transferEmployee);
 
 router.patch("/:id/deactivate", deactivateEmployee);
 

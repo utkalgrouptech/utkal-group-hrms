@@ -11,6 +11,17 @@ export const isValidMonth = (value) =>
 export const todayIST = () =>
   new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
 
+// The employee's joining date as YYYY-MM-DD, or "" when it was never entered.
+export const joiningDate = (employee) => {
+  const value =
+    employee.personalDetails?.dateOfJoining || employee.employmentDetails?.joinedAt;
+  const date = new Date(value || NaN);
+  return Number.isNaN(date.getTime()) ? "" : date.toISOString().slice(0, 10);
+};
+
+export const addDays = (date, days) =>
+  new Date(Date.parse(date) + days * 86400000).toISOString().slice(0, 10);
+
 export const daysInclusive = (start, end) =>
   Math.round((Date.parse(end) - Date.parse(start)) / 86400000) + 1;
 

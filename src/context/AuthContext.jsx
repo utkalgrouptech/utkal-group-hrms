@@ -128,6 +128,15 @@ export function AuthProvider({ children }) {
     }
   };
 
+  // Every other login of this account ends, so keep the new token from the reply.
+  const changePassword = async (currentPassword, newPassword) => {
+    const response = await api.post("/auth/change-password", {
+      currentPassword,
+      newPassword,
+    });
+    localStorage.setItem(TOKEN_KEY, response.data.token);
+  };
+
   const logout = () => {
     localStorage.removeItem(TOKEN_KEY);
     localStorage.removeItem(STORAGE_KEY);
@@ -136,7 +145,7 @@ export function AuthProvider({ children }) {
 
   return (
     <AuthContext.Provider
-      value={{ user, login, logout, loading }}
+      value={{ user, login, logout, changePassword, loading }}
     >
       {children}
     </AuthContext.Provider>

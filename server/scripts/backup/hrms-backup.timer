@@ -1,0 +1,9 @@
+[Unit]
+Description=Daily HRMS backup at 2 am India time
+
+[Timer]
+OnCalendar=*-*-* 02:00:00 Asia/Kolkata
+Persistent=true
+
+[Install]
+WantedBy=timers.target

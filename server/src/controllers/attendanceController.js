@@ -2,6 +2,8 @@
 import mongoose from "mongoose";
 import Attendance from "../models/Attendance.js";
 import Employee from "../models/Employee.js";
+import { isValidDate, joiningDate, todayIST } from "../utils/dates.js";
+import { PAYSLIP_LOCKED, findPayslipLocks } from "../services/payrollLock.js";
 
 const ATTENDANCE_STATUSES = [
   "PRESENT",
@@ -11,23 +13,25 @@ const ATTENDANCE_STATUSES = [
   "WEEKLY_OFF",
 ];
 
-const isValidDate = (date) => {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(date || "")) return false;
-
-  const parsed = new Date(`${date}T00:00:00.000Z`);
-
-  return (
-    !Number.isNaN(parsed.getTime()) &&
-    parsed.toISOString().slice(0, 10) === date
-  );
-};
-
 const isValidTime = (time) => {
   return (
     typeof time === "string" &&
     (time === "" || /^([01]\d|2[0-3]):([0-5]\d)$/.test(time))
   );
 };
+
+const FUTURE_DATE = "Attendance cannot be marked for a future date";
+const SAME_TIMES = "Check-in and check-out cannot be the same time";
+// A check-out earlier than the check-in is a night shift ending the next day.
+const sameTimes = (checkIn, checkOut) => Boolean(checkIn) && checkIn === checkOut;
+
+const beforeJoining = (employee, date) => {
+  const joined = joiningDate(employee);
+  return joined && date < joined
+    ? `Attendance cannot be marked before the joining date (${joined.split("-").reverse().join("-")})`
+    : "";
+};
+
 const canAccessSite = (admin, company, clientSite) => {
   if (["SUPER_ADMIN", "ADMIN"].includes(admin.role)) {
     return true;
@@ -89,6 +93,14 @@ if (!isValidTime(checkIn) || !isValidTime(checkOut)) {
   });
 }
 
+    if (attendanceDate > todayIST()) {
+      return res.status(400).json({ success: false, message: FUTURE_DATE });
+    }
+
+    if (sameTimes(checkIn, checkOut)) {
+      return res.status(400).json({ success: false, message: SAME_TIMES });
+    }
+
     const employeeRecord = await Employee.findById(employee);
 
     if (!employeeRecord) {
@@ -120,6 +132,16 @@ if (!isValidTime(checkIn) || !isValidTime(checkOut)) {
         success: false,
         message: "You cannot mark attendance for this employee's site",
       });
+    }
+
+    const joiningError = beforeJoining(employeeRecord, attendanceDate);
+    if (joiningError) {
+      return res.status(400).json({ success: false, message: joiningError });
+    }
+
+    const locks = await findPayslipLocks([employeeRecord._id], attendanceDate.slice(0, 7));
+    if (locks.size) {
+      return res.status(409).json({ success: false, message: PAYSLIP_LOCKED });
     }
 
     const attendance = await Attendance.create({
@@ -168,6 +190,10 @@ export const markBulkAttendance = async (req, res) => {
         success: false,
         message: "Attendance date must be a valid YYYY-MM-DD date",
       });
+    }
+
+    if (attendanceDate > todayIST()) {
+      return res.status(400).json({ success: false, message: FUTURE_DATE });
     }
 
     // Validate records array
@@ -243,6 +269,11 @@ export const markBulkAttendance = async (req, res) => {
         continue;
       }
 
+      if (sameTimes(checkIn, checkOut)) {
+        failed.push({ index: i, employee, reason: SAME_TIMES });
+        continue;
+      }
+
       if (typeof remarks !== "string") {
         failed.push({
           index: i,
@@ -285,6 +316,7 @@ export const markBulkAttendance = async (req, res) => {
       existingAttendance.map((item) => item.employee.toString())
     );
 
+    const locks = await findPayslipLocks(employeeIds, attendanceDate.slice(0, 7));
     const recordsToInsert = [];
 
     // Check employee status, site permissions and duplicates
@@ -330,6 +362,14 @@ export const markBulkAttendance = async (req, res) => {
         continue;
       }
 
+      const reason =
+        beforeJoining(employeeRecord, attendanceDate) ||
+        (locks.has(record.employee.toString()) ? PAYSLIP_LOCKED : "");
+      if (reason) {
+        failed.push({ index: record.index, employee: record.employee, reason });
+        continue;
+      }
+
       if (existingEmployeeIds.has(record.employee.toString())) {
         failed.push({
           index: record.index,
@@ -362,6 +402,18 @@ export const markBulkAttendance = async (req, res) => {
         ordered: false,
       });
     }
+
+    // Show people, not record IDs, next to each problem
+    failed.forEach((item) => {
+      const person = employeeMap.get(String(item.employee));
+      if (person && canAccessSite(
+        req.admin,
+        person.employmentDetails?.company,
+        person.employmentDetails?.clientSite
+      )) {
+        item.employeeName = person.personalDetails?.name;
+      }
+    });
 
     return res.status(200).json({
       success: true,
@@ -514,6 +566,25 @@ export const updateAttendance = async (req, res) => {
       });
     }
 
+    if (sameTimes(checkIn ?? attendance.checkIn, checkOut ?? attendance.checkOut)) {
+      return res.status(400).json({ success: false, message: SAME_TIMES });
+    }
+
+    if (typeof reason !== "string" || !reason.trim()) {
+      return res.status(400).json({
+        success: false,
+        message: "Please give a reason for the correction",
+      });
+    }
+
+    const locks = await findPayslipLocks(
+      [attendance.employee],
+      attendance.attendanceDate.slice(0, 7)
+    );
+    if (locks.size) {
+      return res.status(409).json({ success: false, message: PAYSLIP_LOCKED });
+    }
+
     const hasActualChange =
       (status !== undefined && status !== attendance.status) ||
       (checkIn !== undefined && checkIn !== attendance.checkIn) ||
@@ -543,7 +614,7 @@ export const updateAttendance = async (req, res) => {
       previousCheckOut,
       newCheckOut,
       editedBy: req.admin._id,
-      reason: reason || "",
+      reason,
     });
 
     if (status !== undefined) attendance.status = status;
@@ -700,17 +771,16 @@ export const getMonthlyAttendanceReport = async (req, res) => {
       .lean();
 
     // Get attendance totals for the selected month
-    const attendanceReport = await Attendance.aggregate([
+    const attendanceRows = await Attendance.aggregate([
       { $match: attendanceQuery },
+      { $sort: { attendanceDate: 1 } },
       {
         $group: {
-          _id: {
-            employee: "$employee",
-            employeeId: "$employeeId",
-            employeeName: "$employeeName",
-            company: "$company",
-            clientSite: "$clientSite",
-          },
+          _id: "$employee",
+          employeeId: { $last: "$employeeId" },
+          employeeName: { $last: "$employeeName" },
+          company: { $last: "$company" },
+          clientSite: { $last: "$clientSite" },
           totalDays: { $sum: 1 },
           PRESENT: {
             $sum: { $cond: [{ $eq: ["$status", "PRESENT"] }, 1, 0] },
@@ -751,23 +821,19 @@ export const getMonthlyAttendanceReport = async (req, res) => {
       { $project: { _id: 0, date: "$_id", PRESENT: 1, ABSENT: 1, HALF_DAY: 1, LEAVE: 1, WEEKLY_OFF: 1 } },
     ]);
 
-    // Match attendance totals with the complete employee list
-    const attendanceMap = new Map(
-      attendanceReport.map((record) => [
-        record._id.employee.toString(),
-        record,
-      ])
+    // One row for each person who worked here in the month, including those who
+    // have since left or moved, and then everyone with no attendance yet.
+    const worked = attendanceRows.map(
+      ({ _id, employeeId: code, employeeName, company: unit, clientSite: site, ...days }) => ({
+        _id: { employee: _id, employeeId: code, employeeName, company: unit, clientSite: site },
+        ...days,
+      })
     );
+    const workedIds = new Set(worked.map((row) => String(row._id.employee)));
 
-    const report = employees.map((employee) => {
-      const attendance = attendanceMap.get(employee._id.toString());
-
-      if (attendance) {
-        return attendance;
-      }
-
-      // Employee with no attendance records in this month
-      return {
+    const unmarked = employees
+      .filter((employee) => !workedIds.has(String(employee._id)))
+      .map((employee) => ({
         _id: {
           employee: employee._id,
           employeeId: employee.employeeId,
@@ -781,8 +847,8 @@ export const getMonthlyAttendanceReport = async (req, res) => {
         HALF_DAY: 0,
         LEAVE: 0,
         WEEKLY_OFF: 0,
-      };
-    });
+      }));
+    const report = [...worked, ...unmarked];
 
     report.sort((a, b) =>
       (a._id.employeeName || "").localeCompare(b._id.employeeName || "")

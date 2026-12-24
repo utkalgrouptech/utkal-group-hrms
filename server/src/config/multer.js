@@ -2,6 +2,7 @@
 import multer from "multer";
 import path from "path";
 import fs from "fs";
+import { HttpError } from "../utils/http.js";
 
 const uploadDirectory = path.resolve("uploads/employees");
 
@@ -39,10 +40,7 @@ const fileFilter = (req, file, cb) => {
   if (allowedMimeTypes.includes(file.mimetype)) {
     cb(null, true);
   } else {
-    cb(
-      new Error("Only JPG, PNG and PDF files are allowed"),
-      false
-    );
+    cb(new HttpError(400, "Only JPG, PNG and PDF files are allowed"), false);
   }
 };
 
