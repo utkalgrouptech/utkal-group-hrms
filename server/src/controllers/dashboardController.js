@@ -10,6 +10,7 @@ import {
   STATUSES,
   attendanceByDay,
   attendanceByMonth,
+  attendanceBySite,
   attendanceRate,
   leaveDaysBetween,
   leavingDate,
@@ -74,7 +75,7 @@ export const getDashboard = handle(async (req, res) => {
   // Monday to Sunday of this week
   const weekEnd = addDays(today, (7 - new Date(`${today}T00:00:00Z`).getUTCDay()) % 7);
 
-  const [everyone, attendance, siteRows, leaves, payroll, pendingLeaves, openExits, statuses, months, siteDays, draftPayslips, tasks, holidays, approvedThisMonth] =
+  const [everyone, attendance, siteRows, leaves, payroll, pendingLeaves, openExits, statuses, months, draftPayslips, tasks, holidays, approvedThisMonth] =
     await Promise.all([
       Employee.find({ ...toEmployeeFilter(scope), status: "APPROVED" })
         .select(
@@ -111,17 +112,6 @@ export const getDashboard = handle(async (req, res) => {
         { $group: { _id: "$status", count: { $sum: 1 } } },
       ]),
       attendanceByMonth(scope, halfYear),
-      hq
-        ? Attendance.aggregate([
-            { $match: { ...scope, attendanceDate: { $gte: addDays(today, -13), $lte: today } } },
-            {
-              $group: {
-                _id: { company: "$company", site: "$clientSite", date: "$attendanceDate" },
-                ...statusCounts,
-              },
-            },
-          ])
-        : [],
       hq ? Payslip.countDocuments({ ...scope, status: "DRAFT", month: { $lt: thisMonth } }) : 0,
       hq
         ? []
@@ -176,14 +166,6 @@ export const getDashboard = handle(async (req, res) => {
 
   const paySum = (month, draft) =>
     payroll.find(({ _id }) => _id.month === month && _id.draft === draft)?.net || 0;
-  // Attendance of each site on each of the last 14 days
-  const heat = new Map();
-  for (const { _id, ...counts } of siteDays) {
-    const key = `${_id.company}|${_id.site}`;
-    const site = heat.get(key) || { company: _id.company, name: _id.site, rates: {} };
-    site.rates[_id.date] = attendanceRate(counts);
-    heat.set(key, site);
-  }
 
   res.json({
     success: true,
@@ -200,12 +182,7 @@ export const getDashboard = handle(async (req, res) => {
       approvedThisMonth,
     },
     attendanceMonths: months.map(({ month, rate }) => ({ month, rate })),
-    siteHeat: hq
-      ? {
-          days: Array.from({ length: 14 }, (_, index) => addDays(today, index - 13)),
-          sites: [...heat.values()].sort((a, b) => a.name.localeCompare(b.name)),
-        }
-      : null,
+    siteDays: hq ? await attendanceBySite(scope, everyone, today) : null,
     tasks: hq
       ? null
       : {

@@ -7,6 +7,7 @@ import {
   leaveInsights,
   payrollInsights,
   reportInsights,
+  siteDayInsights,
   verificationInsights,
   weekInsights,
 } from "../controllers/insightsController.js";
@@ -20,6 +21,7 @@ router.get("/attendance-week", weekInsights);
 router.get("/reports", reportInsights);
 router.get("/leaves", leaveInsights);
 router.get("/verification", requireHQ, verificationInsights);
+router.get("/site-day", requireHQ, siteDayInsights);
 router.get("/payroll", requireHQ, payrollInsights);
 router.get("/accounts", requireHQ, accountInsights);
 

@@ -9,6 +9,7 @@ import Salary from "../models/Salary.js";
 import {
   attendanceByDay,
   attendanceByMonth,
+  employedOn,
   indiaDay,
   leaveDaysBetween,
   leavingDate,
@@ -39,6 +40,40 @@ const countBy = (items, key) => {
   items.forEach((item) => counts.set(key(item), (counts.get(key(item)) || 0) + 1));
   return [...counts].map(([name, count]) => ({ name, count })).sort((a, b) => b.count - a.count);
 };
+
+// Everyone at one site on one day, for the site table of the dashboard.
+export const siteDayInsights = handle(async (req, res) => {
+  const date = req.query.date;
+  if (!isValidDate(date) || date > todayIST()) throw new HttpError(400, "Please choose a valid date up to today");
+  const scope = siteFilter(req.admin, req.query);
+  if (!scope.company || !scope.clientSite) throw new HttpError(400, "Please choose a company and a site");
+
+  const [records, staff] = await Promise.all([
+    Attendance.find({ ...scope, attendanceDate: date })
+      .select("employeeId employeeName status checkIn checkOut remarks")
+      .lean(),
+    Employee.find({ ...toEmployeeFilter(scope), status: "APPROVED" })
+      .select("employeeId personalDetails.name personalDetails.dateOfJoining employmentDetails isActive deactivatedAt")
+      .lean(),
+  ]);
+  const marked = new Set(
+    (await Attendance.distinct("employee", { employee: { $in: staff.map(({ _id }) => _id) }, attendanceDate: date })).map(String)
+  );
+
+  res.json({
+    success: true,
+    people: [
+      ...records.map(({ _id, ...record }) => record),
+      ...staff
+        .filter((person) => employedOn(person, date) && !marked.has(String(person._id)))
+        .map((person) => ({
+          employeeId: person.employeeId,
+          employeeName: person.personalDetails?.name || "Unknown",
+          status: "",
+        })),
+    ].sort((a, b) => a.employeeName.localeCompare(b.employeeName)),
+  });
+});
 
 export const employeeInsights = handle(async (req, res) => {
   const scope = toEmployeeFilter(siteFilter(req.admin, req.query));

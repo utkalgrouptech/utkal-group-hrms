@@ -144,6 +144,9 @@ The Dashboard and most pages show charts for the work done there. HQ can choose
 one company; Site HR sees only its own site and no salaries. Every chart can be
 shown as a table.
 
+HQ also sees the attendance of every site over the last 14 days on the Dashboard,
+weakest site first. Tapping a day lists who came and who was not marked.
+
 The bell lists work that is waiting. It is worked out from the records, so an
 entry goes away when the work is done. Each user chooses what it shows in
 Settings. Nothing is sent by email.

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import ChartCard from "../components/charts/ChartCard";
 import ColumnChart from "../components/charts/ColumnChart";
 import StatusStrip from "../components/StatusStrip";
@@ -71,12 +72,17 @@ const COLUMNS = "xl:grid xl:grid-cols-[minmax(200px,1.4fr)_212px_112px_112px_min
 export default function Attendance() {
   const { user } = useAuth();
   const isHQ = user.role !== ROLES.HR;
-  const [selectedDate, setSelectedDate] = useState(todayStr());
+  // The dashboard links here with a day and a site
+  const [params] = useSearchParams();
+  const linkedDate = params.get("date") || "";
+  const [selectedDate, setSelectedDate] = useState(
+    /^\d{4}-\d{2}-\d{2}$/.test(linkedDate) && linkedDate <= todayStr() ? linkedDate : todayStr()
+  );
   const [employees, setEmployees] = useState([]);
   const [attendance, setAttendance] = useState([]);
   const [drafts, setDrafts] = useState({});
-  const [company, setCompany] = useState("");
-  const [search, setSearch] = useState("");
+  const [company, setCompany] = useState(params.get("company") || "");
+  const [search, setSearch] = useState(params.get("search") || "");
   const [statusFilter, setStatusFilter] = useState("ALL");
   const [holiday, setHoliday] = useState("");
   const [touched, setTouched] = useState(false); // something chosen but not submitted

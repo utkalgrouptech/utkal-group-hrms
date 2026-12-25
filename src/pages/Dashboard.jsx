@@ -3,10 +3,10 @@ import { Link } from "react-router-dom";
 import plantPhoto from "../assets/brochure-plant.webp";
 import ChartCard from "../components/charts/ChartCard";
 import ColumnChart from "../components/charts/ColumnChart";
-import Heatmap from "../components/charts/Heatmap";
 import RankedBars from "../components/charts/RankedBars";
 import TrendChart from "../components/charts/TrendChart";
 import { shortRupees } from "../components/charts/chartTheme";
+import SiteAttendance from "../components/SiteAttendance";
 import StatusStrip from "../components/StatusStrip";
 import CompanySelect from "../components/ui/CompanySelect";
 import FormField from "../components/ui/FormField";
@@ -156,7 +156,7 @@ function ComingUp({ events, subtitle }) {
 const COMING_UP = "Birthdays, anniversaries and holidays in 14 days, IDs expiring in 60 days";
 
 function HQDashboard({ data, periodName }) {
-  const { totals, todaySummary: today, workforce, payroll, siteHeat } = data;
+  const { totals, todaySummary: today, workforce, payroll, siteDays } = data;
   const year = data.today.slice(0, 4);
   const thisMonth = workforce.at(-1);
   const netPay = payroll.map((row) => ({ ...row, net: row.final + row.draft }));
@@ -213,20 +213,7 @@ function HQDashboard({ data, periodName }) {
         </Panel>
       </div>
 
-      <ChartCard
-        title="Attendance by site, last 14 days"
-        subtitle="Orange days need a look"
-        columns={["Site", ...siteHeat.days.map(shortDay)]}
-        rows={siteHeat.sites.map((site) => [site.name, ...siteHeat.days.map((day) => percent(site.rates[day]))])}
-        empty="Attendance appears here once it is marked."
-      >
-        <div className="max-h-[420px] overflow-y-auto">
-          <Heatmap
-            columns={siteHeat.days.map((day) => ({ key: day, label: Number(day.slice(8)), title: formatDay(day) }))}
-            rows={siteHeat.sites.map((site) => ({ key: `${site.company}-${site.name}`, name: site.name, values: site.rates }))}
-          />
-        </div>
-      </ChartCard>
+      <SiteAttendance data={siteDays} today={data.today} />
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
         <ChartCard

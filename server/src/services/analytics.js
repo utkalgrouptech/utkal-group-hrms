@@ -65,6 +65,116 @@ export const attendanceByDay = async (scope, start, end) => {
   return rows.map(({ _id, ...counts }) => ({ date: _id, rate: attendanceRate(counts), ...counts }));
 };
 
+const siteKey = (company, site) => `${company}|${String(site || "").trim()}`;
+const sumCounts = (rows) =>
+  rows.reduce(
+    (sum, row) => Object.fromEntries(STATUSES.map((status) => [status, sum[status] + row[status]])),
+    noCounts()
+  );
+const summary = (rows) => {
+  const counts = sumCounts(rows);
+  return { rate: attendanceRate(counts), absent: counts.ABSENT, halfDay: counts.HALF_DAY, leave: counts.LEAVE };
+};
+
+// A person who should be marked on the day: has joined and has not left yet.
+export const employedOn = (employee, date) => {
+  const left = leavingDate(employee);
+  return joiningDate(employee) <= date && (!left || date <= left);
+};
+
+/**
+ * Attendance of every site over the last `size` days, the weakest site first,
+ * with the same number of days before that to compare with.
+ * @param people  approved employees in the scope, also those who have left
+ */
+export const attendanceBySite = async (scope, people, today, size = 14) => {
+  const days = Array.from({ length: size }, (_, index) => addDays(today, index + 1 - size));
+  const [rows, marked] = await Promise.all([
+    Attendance.aggregate([
+      { $match: { ...scope, attendanceDate: { $gte: addDays(days[0], -size), $lte: today } } },
+      {
+        $group: {
+          _id: { company: "$company", site: "$clientSite", date: "$attendanceDate" },
+          ...statusCounts,
+        },
+      },
+    ]),
+    // At any site, so that someone who moved is not counted as missing
+    Attendance.aggregate([
+      {
+        $match: {
+          employee: { $in: people.map((person) => person._id) },
+          attendanceDate: { $gte: days[0], $lte: today },
+        },
+      },
+      { $group: { _id: "$employee", dates: { $push: "$attendanceDate" } } },
+    ]),
+  ]);
+
+  const sites = new Map();
+  const siteOf = (company, name) => {
+    const key = siteKey(company, name);
+    if (!sites.has(key)) sites.set(key, { company, name: String(name || "").trim(), people: 0, rows: [], unmarked: {} });
+    return sites.get(key);
+  };
+  rows.forEach(({ _id, ...counts }) =>
+    siteOf(_id.company, _id.site).rows.push({ date: _id.date, ...counts })
+  );
+  const markedOn = new Map(marked.map(({ _id, dates }) => [String(_id), new Set(dates)]));
+  for (const person of people) {
+    const site = siteOf(person.employmentDetails?.company, person.employmentDetails?.clientSite);
+    if (person.isActive && joiningDate(person) <= today) site.people += 1;
+    for (const date of days) {
+      if (employedOn(person, date) && !markedOn.get(String(person._id))?.has(date)) {
+        site.unmarked[date] = (site.unmarked[date] || 0) + 1;
+      }
+    }
+  }
+
+  const inPeriod = (row) => row.date >= days[0];
+  const list = [...sites.values()]
+    .map(({ company, name, people: size, rows: all, unmarked }) => {
+      const now = all.filter(inPeriod);
+      return {
+        company,
+        name,
+        people: size,
+        ...summary(now),
+        before: summary(all.filter((row) => !inPeriod(row))).rate,
+        // Today can still be marked
+        unmarked: days.reduce((sum, date) => sum + (date < today ? unmarked[date] || 0 : 0), 0),
+        days: Object.fromEntries(
+          days.map((date) => {
+            const row = now.find((item) => item.date === date) || noCounts();
+            return [
+              date,
+              {
+                rate: attendanceRate(row),
+                came: row.PRESENT + row.HALF_DAY / 2,
+                working: row.PRESENT + row.HALF_DAY + row.ABSENT + row.LEAVE,
+                off: row.WEEKLY_OFF,
+                unmarked: unmarked[date] || 0,
+              },
+            ];
+          })
+        ),
+      };
+    })
+    .filter((site) => site.people || site.rate !== null)
+    .sort((a, b) => (a.rate ?? 101) - (b.rate ?? 101) || a.name.localeCompare(b.name));
+
+  const everything = [...sites.values()].flatMap((site) => site.rows);
+  return {
+    days,
+    sites: list,
+    total: {
+      ...summary(everything.filter(inPeriod)),
+      before: summary(everything.filter((row) => !inPeriod(row))).rate,
+      unmarked: list.reduce((sum, site) => sum + site.unmarked, 0),
+    },
+  };
+};
+
 /**
  * One row per person with a letter for every day of the month: P, A, H, L, W,
  * "?" for a day that should have been marked and was not, and "" for a day
