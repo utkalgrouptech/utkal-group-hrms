@@ -160,6 +160,7 @@ export const getAllEmployees = async (req, res) => {
       clientSite,
       isActive,
       status,
+      company,
       page = 1,
       limit = 10,
     } = req.query;
@@ -189,6 +190,11 @@ export const getAllEmployees = async (req, res) => {
           },
         },
       ];
+    }
+
+    // Site HR keeps the company of their own site
+    if (company && req.admin.role !== "HR") {
+      query["employmentDetails.company"] = company;
     }
 
     // Filter by designation
@@ -226,8 +232,10 @@ export const getAllEmployees = async (req, res) => {
       query.isActive = isActive === "true";
     }
 
-    // Filter by joining status
-    if (status) {
+    // Everything HQ still has to decide
+    if (status === "WAITING") {
+      query.status = { $in: ["SUBMITTED", "UNDER_VERIFICATION"] };
+    } else if (status) {
       if (!JOINING_STATUSES.includes(status)) {
         return res.status(400).json({
           success: false,
@@ -243,7 +251,7 @@ export const getAllEmployees = async (req, res) => {
     const employees = await Employee.find(query)
       .select("-__v")
       // The ID keeps the pages in step when dates are the same
-      .sort({ createdAt: -1, _id: -1 })
+      .sort(status === "WAITING" ? { submittedAt: 1, _id: 1 } : { createdAt: -1, _id: -1 })
       .skip((pageNumber - 1) * limitNumber)
       .limit(limitNumber);
 
@@ -1796,6 +1804,14 @@ if (employee.status !== "UNDER_VERIFICATION") {
 
     document.status = status;
     document.remarks = status === "REJECTED" ? remarks.trim() : "";
+    if (status === "REJECTED") {
+      employee.documentRejections.push({
+        documentId: document._id,
+        documentName: document.documentName,
+        remarks: document.remarks,
+        by: req.admin._id,
+      });
+    }
 
     await employee.save();
 

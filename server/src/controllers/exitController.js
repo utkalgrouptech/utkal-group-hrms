@@ -17,7 +17,7 @@ import { leaveBalance } from "../services/leaveBalance.js";
 import { createSettlementPdf } from "../services/settlementPdf.js";
 import { HttpError, handle } from "../utils/http.js";
 import { isValidDate, joiningDate, todayIST } from "../utils/dates.js";
-import { assertObjectId, employeeSnapshot, siteFilter } from "../utils/scope.js";
+import { assertObjectId, employeeSnapshot, siteFilter, toEmployeeFilter } from "../utils/scope.js";
 
 const showDate = (day) => day.split("-").reverse().join("-");
 const typeLabel = (type) =>
@@ -90,8 +90,34 @@ const settlementFacts = async (exit) => {
 export const getExits = handle(async (req, res) => {
   const filter = siteFilter(req.admin, req.query);
   if (req.query.status) filter.status = String(req.query.status);
-  const exits = await Exit.find(filter).sort({ lastWorkingDay: -1, createdAt: -1 }).lean();
-  res.json({ success: true, exits });
+  const [exits, activeEmployees] = await Promise.all([
+    Exit.find(filter).sort({ lastWorkingDay: -1, createdAt: -1 }).lean(),
+    Employee.countDocuments({
+      ...toEmployeeFilter(siteFilter(req.admin, req.query)),
+      isActive: true,
+      status: "APPROVED",
+    }),
+  ]);
+
+  // What an open settlement comes to so far. Null while a payslip is missing
+  // or the person is still working.
+  const open = exits.filter((exit) => exit.status === "OPEN");
+  const slips = await Payslip.find({ employee: { $in: open.map((exit) => exit.employee) } })
+    .select("employee month status netPay")
+    .lean();
+  for (const exit of open) {
+    const mine = slips.filter((slip) => slip.employee.equals(exit.employee));
+    const ready =
+      exit.lastWorkingDay < todayIST() &&
+      mine.some((slip) => slip.month === exit.lastWorkingDay.slice(0, 7)) &&
+      mine.every((slip) => slip.status !== "DRAFT");
+    const salary = mine
+      .filter((slip) => slip.status === "FINALIZED")
+      .reduce((sum, slip) => sum + slip.netPay, 0);
+    exit.estimate = ready ? settlementTotals(exit, salary).netAmount : null;
+  }
+
+  res.json({ success: true, exits, activeEmployees });
 });
 
 export const getExit = handle(async (req, res) => {

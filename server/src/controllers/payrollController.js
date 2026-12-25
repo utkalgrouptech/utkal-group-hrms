@@ -1,4 +1,5 @@
 import mongoose from "mongoose";
+import { PAYROLL_RULES } from "../config/payrollRules.js";
 import Attendance from "../models/Attendance.js";
 import Employee from "../models/Employee.js";
 import Leave from "../models/Leave.js";
@@ -165,6 +166,19 @@ export const exportPayroll = handle(async (req, res) => {
   }).lean();
   const byEmployee = new Map(accounts.map((account) => [String(account.employee), account]));
 
+  // Remembered, so Payroll can show that the bank sheet was made.
+  if (type === "bank") {
+    const inSheet = wanted.filter((slip) => {
+      const account = byEmployee.get(String(slip.employee));
+      return account?.accountNumber && account?.ifsc;
+    });
+    await Payslip.updateMany(
+      { _id: { $in: inSheet.map((slip) => slip._id) } },
+      { bankSheetAt: new Date() },
+      { timestamps: false }
+    );
+  }
+
   res.json({
     success: true,
     month,
@@ -252,6 +266,7 @@ export const generatePayslips = handle(async (req, res) => {
     }
 
     const pay = calculatePay({
+      month,
       salary,
       records: forEmployee(attendance, employee._id),
       paidLeaves: forEmployee(leaves, employee._id),
@@ -317,6 +332,8 @@ export const updatePayslip = handle(async (req, res) => {
   res.json({ success: true, message: "Payslip updated", payslip: slip });
 });
 
+const PF_LIMIT_CHANGED = PAYROLL_RULES.pfWageLimits[0].from.slice(0, 7);
+
 // DRAFT -> FINALIZED -> PAID. A finalized payslip can go back to draft; a paid
 // one is locked.
 const TRANSITIONS = {
@@ -336,13 +353,29 @@ export const setPayslipStatus = handle(async (req, res) => {
 
   // A salary in a final settlement is reopened and paid there.
   const filter = { _id: { $in: ids }, status: transition.from, exit: null };
-  if (status === "FINALIZED") filter.netPay = { $gte: 0 };
+  if (status === "FINALIZED") {
+    filter.netPay = { $gte: 0 };
+
+    // Drafts made before the PF limit changed still carry the old, lower PF.
+    const outdated = await Payslip.countDocuments({
+      ...filter,
+      month: { $gte: PF_LIMIT_CHANGED },
+      pf: { $gt: 0 },
+      pfWages: { $exists: false },
+    });
+    if (outdated) {
+      throw new HttpError(
+        409,
+        `${outdated} payslip(s) use the old PF limit. Choose Recalculate drafts, then finalize.`
+      );
+    }
+  }
 
   const now = new Date();
   const changes = {
     FINALIZED: { finalizedBy: req.admin._id, finalizedAt: now },
     PAID: { paidAt: now },
-    DRAFT: { finalizedBy: null, finalizedAt: null },
+    DRAFT: { finalizedBy: null, finalizedAt: null, bankSheetAt: null },
   }[status];
 
   const result = await Payslip.updateMany(filter, { ...changes, status });

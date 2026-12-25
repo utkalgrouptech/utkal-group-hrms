@@ -1,5 +1,10 @@
+import { COMPANY_CODES } from "../config/companies.js";
+import { PAYROLL_RULES } from "../config/payrollRules.js";
+import Holiday from "../models/Holiday.js";
 import { getPolicy } from "../models/Policy.js";
 import { HttpError, handle } from "../utils/http.js";
+import { isValidDate, todayIST } from "../utils/dates.js";
+import { assertObjectId, isHQ } from "../utils/scope.js";
 
 const view = ({ leavePerMonth, carryForward, weeklyOffDay }) => ({
   leavePerMonth,
@@ -8,7 +13,48 @@ const view = ({ leavePerMonth, carryForward, weeklyOffDay }) => ({
 });
 
 export const readPolicy = handle(async (req, res) => {
-  res.json({ success: true, policy: view(await getPolicy()) });
+  res.json({ success: true, policy: view(await getPolicy()), payrollRules: PAYROLL_RULES });
+});
+
+// Holidays from the start of this year. Site HR sees the ones for their company.
+export const getHolidays = handle(async (req, res) => {
+  const filter = { date: isValidDate(req.query.date) ? req.query.date : { $gte: `${todayIST().slice(0, 4)}-01-01` } };
+  if (!isHQ(req.admin)) {
+    filter.$or = [{ companies: { $size: 0 } }, { companies: req.admin.assignedCompany }];
+  }
+  const holidays = await Holiday.find(filter).sort({ date: 1, name: 1 }).lean();
+  res.json({ success: true, holidays });
+});
+
+export const addHoliday = handle(async (req, res) => {
+  const { name, date, companies = [] } = req.body;
+  if (typeof name !== "string" || !name.trim()) throw new HttpError(400, "Please enter the holiday name");
+  if (!isValidDate(date)) throw new HttpError(400, "Please choose the date");
+  if (!Array.isArray(companies) || !companies.every((code) => COMPANY_CODES.includes(code))) {
+    throw new HttpError(400, "Please choose companies from the list");
+  }
+
+  const sameDay = await Holiday.find({ date }).lean();
+  const overlaps = sameDay.some(
+    (other) =>
+      !other.companies.length || !companies.length || other.companies.some((code) => companies.includes(code))
+  );
+  if (overlaps) throw new HttpError(409, "There is already a holiday on that day");
+
+  const holiday = await Holiday.create({
+    name,
+    date,
+    companies: [...new Set(companies)],
+    createdBy: req.admin._id,
+  });
+  res.status(201).json({ success: true, message: "Holiday added", holiday });
+});
+
+export const removeHoliday = handle(async (req, res) => {
+  assertObjectId(req.params.id);
+  const holiday = await Holiday.findByIdAndDelete(req.params.id);
+  if (!holiday) throw new HttpError(404, "Holiday not found");
+  res.json({ success: true, message: "Holiday removed" });
 });
 
 export const savePolicy = handle(async (req, res) => {

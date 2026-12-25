@@ -1,16 +1,30 @@
 import { useState } from "react";
-import PageHeader from "../components/ui/PageHeader";
+import { useSearchParams } from "react-router-dom";
 import api from "../api/axios";
-import { useAuth, ROLES } from "../context/AuthContext";
-import useApi from "../hooks/useApi";
-import Badge from "../components/ui/Badge";
+import ChartCard from "../components/charts/ChartCard";
+import ColumnChart from "../components/charts/ColumnChart";
+import RankedBars from "../components/charts/RankedBars";
+import LeaveBalances from "../components/LeaveBalances";
+import LeaveTimeline from "../components/LeaveTimeline";
+import ActionMenu from "../components/ui/ActionMenu";
+import CompanySelect from "../components/ui/CompanySelect";
 import EmployeeSelect from "../components/ui/EmployeeSelect";
+import FormField from "../components/ui/FormField";
+import Icon from "../components/ui/Icon";
 import Modal from "../components/ui/Modal";
 import Notice from "../components/ui/Notice";
+import PageHeader from "../components/ui/PageHeader";
+import Pager from "../components/ui/Pager";
+import Panel from "../components/ui/Panel";
+import Person from "../components/ui/Person";
+import Pill from "../components/ui/Pill";
+import StatCard from "../components/ui/StatCard";
 import Tabs from "../components/ui/Tabs";
-import LeaveBalances from "../components/LeaveBalances";
-import { companyName } from "../data/companies";
-import { errorMessage, formatDay, titleCase, todayStr } from "../utils/format";
+import { ROLES, useAuth } from "../context/AuthContext";
+import useApi from "../hooks/useApi";
+import { errorMessage, formatDay, fullMonth, plural, shortDay, shortMonth, todayStr } from "../utils/format";
+
+const PAGE_SIZE = 20;
 
 const LEAVE_TYPES = [
   { value: "EARNED", label: "Earned leave" },
@@ -19,6 +33,18 @@ const LEAVE_TYPES = [
   { value: "UNPAID", label: "Unpaid leave" },
 ];
 const typeLabel = (value) => LEAVE_TYPES.find((t) => t.value === value)?.label || value;
+
+const shortType = (value) => typeLabel(value).replace(" leave", "");
+
+const STATUSES = {
+  PENDING: ["Waiting", "orange"],
+  APPROVED: ["Approved", "green"],
+  REJECTED: ["Rejected", "red"],
+  CANCELLED: ["Cancelled", "gray"],
+};
+
+const leaveDates = ({ startDate, endDate }) =>
+  startDate === endDate ? shortDay(startDate) : `${shortDay(startDate)} to ${shortDay(endDate)}`;
 
 const emptyForm = () => ({
   employee: "",
@@ -47,11 +73,20 @@ export default function Leaves() {
   const isHQ = user.role !== ROLES.HR;
 
   const [tab, setTab] = useState("requests");
-  const [status, setStatus] = useState("");
-  const { data, error, loading, reload } = useApi(`/leaves${status ? `?status=${status}` : ""}`);
+  const [status, setStatus] = useState("PENDING");
+  const [company, setCompany] = useState("");
+  const [page, setPage] = useState(1);
+  const query = new URLSearchParams({ ...(status && { status }), ...(company && { company }) });
+  const { data, error, loading, reload } = useApi(`/leaves?${query}`);
+  const { data: insights, error: insightsError, reload: reloadInsights } = useApi(
+    `/insights/leaves${company ? `?company=${company}` : ""}`
+  );
   const leaves = data?.leaves || [];
+  const shown = leaves.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
 
-  const [form, setForm] = useState(null);
+  // "Request leave" on the dashboard opens the form straight away
+  const [params] = useSearchParams();
+  const [form, setForm] = useState(() => (params.has("new") ? emptyForm() : null));
   const [decision, setDecision] = useState(null); // { leave, action }
   const [remarks, setRemarks] = useState("");
   const [asUnpaid, setAsUnpaid] = useState(false);
@@ -75,7 +110,7 @@ export default function Leaves() {
       const response = await request();
       setSuccess(response.data.message);
       done();
-      await reload();
+      await Promise.all([reload(), reloadInsights()]);
     } catch (err) {
       setFormError(errorMessage(err, "Could not save. Please try again."));
     } finally {
@@ -110,28 +145,22 @@ export default function Leaves() {
   const set = (key) => (e) => setForm({ ...form, [key]: e.target.value });
   const verb = { APPROVED: "Approve", REJECTED: "Reject", CANCELLED: "Cancel" }[decision?.action];
 
+  const year = todayStr().slice(0, 4);
+  const byType = insights?.byType || [];
+
   return (
-    <div className="space-y-6">
-      <PageHeader title="Leaves" subtitle="Request, approve and track employee leave.">
+    <div className="space-y-5">
+      <PageHeader title="Leaves" subtitle={isHQ ? "Decide requests and see who is away." : "Ask for leave and see who is away."}>
+        {isHQ && tab === "requests" && (
+          <CompanySelect value={company} onChange={(value) => { setCompany(value); setPage(1); }} />
+        )}
         <Tabs
           value={tab}
           onChange={setTab}
           tabs={[["requests", "Requests"], ["balances", "Balances"]]}
         />
-        {tab === "requests" && (
-          <select
-            className="input max-w-[180px]"
-            aria-label="Status"
-            value={status}
-            onChange={(e) => setStatus(e.target.value)}
-          >
-            <option value="">All statuses</option>
-            {["PENDING", "APPROVED", "REJECTED", "CANCELLED"].map((s) => (
-              <option key={s} value={s}>{titleCase(s)}</option>
-            ))}
-          </select>
-        )}
         <button
+          type="button"
           className="btn-primary"
           onClick={() => {
             setFormError("");
@@ -139,80 +168,161 @@ export default function Leaves() {
             setForm(emptyForm());
           }}
         >
-          + Request leave
+          <Icon name="plus" size={16} /> Request leave
         </button>
       </PageHeader>
 
-      <Notice>{error}</Notice>
+      <Notice>{error || insightsError}</Notice>
       <Notice type="success">{success}</Notice>
 
       {tab === "balances" && <LeaveBalances />}
 
-      {tab === "requests" && <div className="card overflow-x-auto">
-        <table className="w-full min-w-[820px] text-sm">
-          <thead>
-            <tr className="table-head">
-              <th className="p-4 font-medium">Employee</th>
-              <th className="p-4 font-medium">Type</th>
-              <th className="p-4 font-medium">Dates</th>
-              <th className="p-4 font-medium">Reason</th>
-              <th className="p-4 font-medium">Status</th>
-              <th className="p-4 text-right font-medium">Actions</th>
-            </tr>
-          </thead>
-          <tbody>
-            {leaves.map((leave) => {
-              const pending = leave.status === "PENDING";
-              const canCancel = pending || (isHQ && leave.status === "APPROVED");
-              return (
-                <tr key={leave._id} className="table-row">
-                  <td className="p-4">
-                    <p className="font-medium text-ink-800 dark:text-ink-100">{leave.employeeName}</p>
-                    <p className="text-xs text-ink-400">
-                      {leave.employeeId} · {companyName(leave.company)} · {leave.clientSite}
-                    </p>
-                  </td>
-                  <td className="p-4">{typeLabel(leave.type)}</td>
-                  <td className="p-4">
-                    {formatDay(leave.startDate)}
-                    {leave.endDate !== leave.startDate && ` – ${formatDay(leave.endDate)}`}
-                    <p className="text-xs text-ink-400">{leave.days} day{leave.days === 1 ? "" : "s"}</p>
-                  </td>
-                  <td className="max-w-[220px] p-4">
-                    <p className="truncate" title={leave.reason}>{leave.reason}</p>
-                    {leave.reviewRemarks && (
-                      <p className="truncate text-xs text-ink-400" title={leave.reviewRemarks}>
-                        Remarks: {leave.reviewRemarks}
-                      </p>
-                    )}
-                  </td>
-                  <td className="p-4"><Badge status={titleCase(leave.status)} /></td>
-                  <td className="p-4">
-                    <div className="flex justify-end gap-2">
-                      {isHQ && pending && (
-                        <>
-                          <button className="btn-ghost !px-2 !py-1 text-xs !text-brand-700 dark:!text-brand-400" onClick={() => openDecision(leave, "APPROVED")}>Approve</button>
-                          <button className="btn-ghost !px-2 !py-1 text-xs !text-red-600 dark:!text-red-400" onClick={() => openDecision(leave, "REJECTED")}>Reject</button>
-                        </>
-                      )}
-                      {canCancel && (
-                        <button className="btn-ghost !px-2 !py-1 text-xs" onClick={() => openDecision(leave, "CANCELLED")}>Cancel</button>
-                      )}
-                    </div>
-                  </td>
-                </tr>
-              );
-            })}
-            {leaves.length === 0 && !error && (
-              <tr>
-                <td colSpan={6} className="p-8 text-center text-ink-400">
-                  {loading ? "Loading..." : "No leave requests found."}
-                </td>
-              </tr>
-            )}
-          </tbody>
-        </table>
-      </div>}
+      {tab === "requests" && (
+        <>
+          <div className="grid grid-cols-2 gap-4 xl:grid-cols-4">
+            <StatCard
+              label={isHQ ? "Waiting for you" : "Waiting for HQ"}
+              value={insights?.waiting}
+              note={insights && (insights.waiting ? (insights.oldestWaiting ? `Oldest is ${plural(insights.oldestWaiting, "day")}` : "All asked today") : "Nothing to decide")}
+              tone={insights?.waiting ? "warn" : "good"}
+              icon="clock"
+            />
+            <StatCard
+              label="Away today"
+              value={insights?.awayToday}
+              note={insights && (insights.employees ? `${Math.round((insights.awayToday / insights.employees) * 100)}% of the team` : "No employees yet")}
+              icon="users"
+            />
+            <StatCard label="Paid days used" value={insights?.paidDays} note={insights && `Of ${insights.earned} earned in ${year}`} icon="calendar" />
+            <StatCard label="Unpaid days" value={insights?.unpaidDays} note={`In ${year}`} icon="wallet" />
+          </div>
+
+          {insights && (
+            <LeaveTimeline start={insights.window.start} end={insights.window.end} away={insights.away} typeName={shortType} />
+          )}
+
+          <Panel
+            flush
+            title={status ? `Requests ${STATUSES[status][0].toLowerCase()}` : "All requests"}
+            subtitle={data && (status === "PENDING" && isHQ ? `${leaves.length} to decide` : plural(leaves.length, "request"))}
+            action={
+              <FormField label="Status" className="w-[150px]" value={status} onChange={(event) => { setStatus(event.target.value); setPage(1); }}>
+                <option value="">All</option>
+                {Object.entries(STATUSES).map(([key, [label]]) => <option key={key} value={key}>{label}</option>)}
+              </FormField>
+            }
+          >
+            <div className="relative overflow-x-auto">
+              <table className="table-cards w-full min-w-[900px] text-sm">
+                <thead>
+                  <tr className="table-head">
+                    <th className="px-5 py-3">Employee</th>
+                    <th className="px-3 py-3">Leave</th>
+                    <th className="px-3 py-3">Days</th>
+                    <th className="px-3 py-3">Reason</th>
+                    <th className="px-3 py-3">{status === "PENDING" ? "Paid balance" : "Status"}</th>
+                    {status === "PENDING" && <th className="px-3 py-3">Same site</th>}
+                    <th className="px-5 py-3"><span className="sr-only">Actions</span></th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {shown.map((leave) => {
+                    const pending = leave.status === "PENDING";
+                    const extra = insights?.requests[leave._id];
+                    const [label, tone] = STATUSES[leave.status];
+                    return (
+                      <tr key={leave._id} className="table-row">
+                        <td className="px-5 py-2.5">
+                          <Person name={leave.employeeName} detail={isHQ ? leave.clientSite : leave.employeeId} />
+                        </td>
+                        <td className="whitespace-nowrap px-3 py-2.5">
+                            <p className="text-ink-900 dark:text-white">{leaveDates(leave)}</p>
+                            <p className="text-xs text-ink-500 dark:text-ink-300">{shortType(leave.type)}</p>
+                          </td>
+                        <td className="whitespace-nowrap px-3 py-2.5">{plural(leave.days, "day")}</td>
+                        <td className="max-w-[200px] px-3 py-2.5">
+                          <p className="truncate" title={leave.reason}>{leave.reason}</p>
+                          {leave.reviewRemarks && (
+                            <p className="truncate text-xs text-ink-500 dark:text-ink-300" title={leave.reviewRemarks}>HQ: {leave.reviewRemarks}</p>
+                          )}
+                        </td>
+                        <td className="px-3 py-2.5">
+                          {status !== "PENDING" ? (
+                            <Pill tone={tone}>{label}</Pill>
+                          ) : leave.type === "UNPAID" ? (
+                            <Pill>Unpaid leave</Pill>
+                          ) : extra ? (
+                            <Pill tone={extra.leftAfter < 0 ? "red" : extra.leftAfter <= 1 ? "orange" : "green"}>
+                              {extra.leftAfter < 0 ? `${plural(-extra.leftAfter, "day")} over` : `${plural(extra.leftAfter, "day")} left`}
+                            </Pill>
+                          ) : "—"}
+                        </td>
+                        {status === "PENDING" && (
+                          <td className="whitespace-nowrap px-3 py-2.5">
+                            {!extra ? "—" : extra.othersAway ? `${plural(extra.othersAway, "other")} away` : "No one else away"}
+                          </td>
+                        )}
+                        <td className="px-5 py-2.5">
+                          <div className="flex items-center justify-end gap-2">
+                            {isHQ && pending && (
+                              <>
+                                <button type="button" className="btn-good" aria-label={`Approve leave of ${leave.employeeName}`} onClick={() => openDecision(leave, "APPROVED")}>Approve</button>
+                                <button type="button" className="btn-bad" aria-label={`Reject leave of ${leave.employeeName}`} onClick={() => openDecision(leave, "REJECTED")}>Reject</button>
+                              </>
+                            )}
+                            {(pending || (isHQ && leave.status === "APPROVED")) && (
+                              <ActionMenu
+                                label={`More for the leave of ${leave.employeeName}`}
+                                items={[{ label: "Cancel leave", icon: "close", danger: true, onClick: () => openDecision(leave, "CANCELLED") }]}
+                              />
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                  {leaves.length === 0 && !error && (
+                    <tr>
+                      <td colSpan={7} className="px-5 py-10 text-center text-ink-500 dark:text-ink-300">
+                        {loading ? "Loading..." : status === "PENDING" ? "No requests are waiting." : "No leave requests found."}
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+            <Pager page={page} limit={PAGE_SIZE} total={leaves.length} onChange={setPage} />
+          </Panel>
+
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+            <ChartCard
+              title="Leave taken"
+              subtitle="Days each month"
+              columns={["Month", "Paid", "Unpaid"]}
+              rows={(insights?.months || []).some((row) => row.paid || row.unpaid) ? insights.months.map((row) => [fullMonth(row.month), row.paid, row.unpaid]) : []}
+              empty={insights ? "Approved leave appears here." : "Loading..."}
+            >
+              <ColumnChart
+                data={insights?.months}
+                series={[["paid", "Paid"], ["unpaid", "Unpaid"]]}
+                stacked
+                formatX={shortMonth}
+                formatTip={fullMonth}
+                formatValue={(value) => plural(value, "day")}
+              />
+            </ChartCard>
+            <ChartCard
+              title="By type"
+              subtitle={`Days in ${year}`}
+              columns={["Type", "Days"]}
+              rows={byType.some((row) => row.days) ? byType.map((row) => [shortType(row.type), row.days]) : []}
+              empty={insights ? "Approved leave appears here." : "Loading..."}
+            >
+              <RankedBars rows={byType.map((row) => ({ key: row.type, name: shortType(row.type), value: row.days, alert: row.type === "UNPAID" }))} />
+            </ChartCard>
+          </div>
+        </>
+      )}
 
       <Modal
         open={!!form}

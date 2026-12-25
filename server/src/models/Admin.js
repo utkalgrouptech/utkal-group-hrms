@@ -56,6 +56,11 @@ const adminSchema = new mongoose.Schema(
       payrollReminders: { type: Boolean, default: true },
     },
 
+    lastLoginAt: {
+      type: Date,
+      default: null,
+    },
+
     // Raised to sign the account out everywhere. Logins carry this number.
     tokenVersion: {
       type: Number,

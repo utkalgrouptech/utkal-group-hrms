@@ -2,9 +2,18 @@
 import PageHeader from "../components/ui/PageHeader";
 import Notice from "../components/ui/Notice";
 import { COMPANIES, companyName } from "../data/companies";
-import { useEffect, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import api from "../api/axios";
+import {
+  NeededList,
+  PARTS,
+  PartList,
+  finishedParts,
+  stillNeeded,
+} from "../components/employees/ApplicationParts";
+import Icon from "../components/ui/Icon";
+import Pill from "../components/ui/Pill";
 import EmployeePhoto from "../components/employees/EmployeePhoto";
 import EmployeeSignature from "../components/employees/EmployeeSignature";
 import EducationCertificate from "../components/employees/EducationCertificate";
@@ -57,7 +66,6 @@ const RELATIONSHIPS = [
   "Father", "Mother", "Spouse", "Husband", "Wife", "Son", "Daughter",
   "Brother", "Sister", "Guardian", "Other",
 ];
-const YES_NO = ["Yes", "No"];
 const ID_TYPES = ["PAN Card", "Passport", "Driving License"];
 const ID_FIELDS = [
   { key: "idNumber", label: "ID No." },
@@ -237,25 +245,18 @@ function normalizeDates(value) {
   return value;
 }
 
-function Section({ number, title, children }) {
+function Section({ title, note, badge, children }) {
   return (
-    <section className="card overflow-hidden">
-      <div className="flex items-center gap-4 border-b border-ink-100 bg-brand-50 px-6 py-4 dark:border-ink-800 dark:bg-ink-800/60">
-        {number && (
-          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-brand-600 bg-brand-gradient font-display text-sm font-bold text-white">
-            {number}
-          </div>
-        )}
-
+    <section className="card">
+      <div className="flex items-start justify-between gap-3 px-5 pt-5">
         <div>
           <h2 className="card-title">{title}</h2>
-          <p className="mt-0.5 text-xs text-ink-500 dark:text-ink-300">
-            Please provide accurate information
-          </p>
+          {note && <p className="mt-0.5 text-[13px] text-ink-500 dark:text-ink-300">{note}</p>}
         </div>
+        {badge && <Pill tone={badge === "Required" ? "orange" : "gray"}>{badge}</Pill>}
       </div>
 
-      <div className="space-y-6 p-6">
+      <div className="space-y-5 p-5">
         {children}
       </div>
     </section>
@@ -272,13 +273,15 @@ function Field({
   disabled = false,
   max,
 }) {
+  const id = useId();
   return (
     <div>
-      <label className={labelClass}>
+      <label htmlFor={id} className={labelClass}>
         {label}
         {required && <span className="ml-1 text-red-600 dark:text-red-400">*</span>}
       </label>
       <input
+        id={id}
         type={type}
         className={inputClass}
         value={value ?? ""}
@@ -300,10 +303,12 @@ function SelectField({
   disabled = false,
   placeholder,
 }) {
+  const id = useId();
   return (
     <div>
-      <label className={labelClass}>{label}</label>
+      <label htmlFor={id} className={labelClass}>{label}</label>
       <select
+        id={id}
         className={inputClass}
         value={value ?? ""}
         disabled={disabled}
@@ -323,10 +328,12 @@ function SelectField({
 }
 
 function TextArea({ label, value, onChange, rows = 3 }) {
+  const id = useId();
   return (
     <div>
-      <label className={labelClass}>{label}</label>
+      <label htmlFor={id} className={labelClass}>{label}</label>
       <textarea
+        id={id}
         rows={rows}
         className={inputClass}
         value={value ?? ""}
@@ -441,6 +448,9 @@ export default function EmployeeApplication() {
     user?.role === ROLES.ADMIN || user?.role === ROLES.SUPER_ADMIN;
 
   const [form, setForm] = useState(initialForm);
+  const [part, setPart] = useState("job");
+  const [savedAt, setSavedAt] = useState(null);
+  const top = useRef(null);
   const [openJoiningSection, setOpenJoiningSection] = useState(null);
   const [saving, setSaving] = useState(false);
   const [restoringDraft, setRestoringDraft] = useState(true);
@@ -481,6 +491,13 @@ const employeeSignaturePreviewUrl =
   const [company, setCompany] = useState(user?.assignedCompany || "");
   const [correctionRemarks, setCorrectionRemarks] = useState("");
   const [site, setSite] = useState(user?.assignedSite || "");
+
+  const goTo = (key) => {
+    setPart(key);
+    setMessage("");
+    // Each part starts at its first field
+    setTimeout(() => top.current?.scrollIntoView({ block: "start" }), 0);
+  };
 
   const updateSection = (section, field, value) => {
     setForm((previous) => ({
@@ -814,6 +831,7 @@ const getEmployeePayload = () => ({
       await uploadSelectedDocuments(employee._id);
       await uploadEducationCertificates(employee._id);
 
+      setSavedAt(new Date());
       setMessage(
         editEmployeeId
           ? "Changes saved."
@@ -972,12 +990,12 @@ const handleSubmit = async () => {
       return;
     }
 
-    if (!payload.otherDetails.declarationAccepted) {
-      setMessage("Please confirm the employee's declaration in Other Details.");
-      setDeclarationMissing(true);
-      document
-        .getElementById("other-details-declaration")
-        .scrollIntoView({ block: "center" });
+    if (!payload.otherDetails.declarationAccepted) setDeclarationMissing(true);
+
+    // Open the first part that is not finished and say what is missing
+    if (needed.length) {
+      goTo(needed[0][0]);
+      setMessage(`Still needed: ${needed.map(([, label]) => label).join(", ")}.`);
       return;
     }
 
@@ -1043,6 +1061,21 @@ const handleSubmit = async () => {
 };
 
 
+  const needed = stillNeeded({
+    form,
+    company,
+    site,
+    requiredDocuments: REQUIRED_DOCUMENT_NAMES,
+    hasDocument: (name) =>
+      Boolean(selectedFiles[name]) ||
+      uploadedDocuments.some(
+        (doc) => doc.documentName === name && ["UPLOADED", "VERIFIED"].includes(doc.status)
+      ),
+  });
+  const position = PARTS.findIndex(([key]) => key === part);
+  const previousPart = PARTS[position - 1];
+  const nextPart = PARTS[position + 1];
+
   if (restoringDraft) {
     return (
       <div className="flex min-h-[60vh] items-center justify-center">
@@ -1059,7 +1092,7 @@ const handleSubmit = async () => {
   // Never show a blank form here: saving it would create a second employee.
   if (editEmployeeId && !employeeId) {
     return (
-      <div className="mx-auto max-w-6xl space-y-6">
+      <div className="space-y-5">
         <PageHeader title="Edit Employee Details" />
         <Notice>{message}</Notice>
         <button
@@ -1074,14 +1107,17 @@ const handleSubmit = async () => {
   }
 
   return (
-    <div className="mx-auto max-w-6xl space-y-6 pb-28">
+    <div className="space-y-5">
       <PageHeader
-        title={editEmployeeId ? "Edit Employee Details" : "Employee Joining Form"}
-        subtitle={
-          (editEmployeeId && form.personalDetails.name) ||
-          "Employee Master Details Cum Service Record"
-        }
+        title={editEmployeeId ? "Edit Employee Details" : "Add New Employee"}
+        subtitle={[form.personalDetails.name, site].filter(Boolean).join(", ") || "Employee joining form"}
       >
+        {savedAt && (
+          <span className="inline-flex min-h-10 items-center gap-1.5 text-[13px] text-[#1F6B1C] dark:text-green-300">
+            <Icon name="tick" size={16} /> Saved at{" "}
+            {savedAt.toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" })}
+          </span>
+        )}
         <button
           type="button"
           onClick={() => navigate("/employees")}
@@ -1090,15 +1126,6 @@ const handleSubmit = async () => {
           Back to Employees
         </button>
       </PageHeader>
-
-      {message && (
-        <div
-          role="status"
-          className="rounded-lg border border-brand-200 bg-brand-50 p-4 text-sm text-brand-800 dark:border-ink-700 dark:bg-ink-800 dark:text-ink-100"
-        >
-          {message}
-        </div>
-      )}
 
       {correctionRemarks && (
         <div
@@ -1128,7 +1155,11 @@ const handleSubmit = async () => {
         </div>
       )}
 
-      <Section title="Employment Assignment">
+      <div ref={top} className="grid scroll-mt-20 grid-cols-1 items-start gap-4 xl:grid-cols-[250px_minmax(0,1fr)_260px]">
+        <PartList part={part} done={finishedParts(form, needed)} onSelect={goTo} />
+
+        <div className="min-w-0 space-y-4">
+      {part === "job" && <Section title="Job details" note="Where and as what this person will work" badge="Required">
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
           <SelectField
             label="Company"
@@ -1197,9 +1228,9 @@ const handleSubmit = async () => {
             Choose the company and client site where this employee will work.
           </p>
         )}
-      </Section>
+      </Section>}
 
-      <Section number="1" title="Personal Particulars">
+      {part === "personal" && <Section title="Personal details" note="As written on the Aadhaar card" badge="Required">
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
           <Field
             label="Employee Full Name"
@@ -1360,9 +1391,9 @@ const handleSubmit = async () => {
             </div>
           </div>
         </div>
-      </Section>
+      </Section>}
 
-      <Section number="2" title="Address Details">
+      {part === "address" && <Section title="Address" note="The phone number of the present address is needed" badge="Required">
         {["present", "permanent"].map((type) => (
           <div
             key={type}
@@ -1427,10 +1458,10 @@ const handleSubmit = async () => {
             </div>
           </div>
         ))}
-      </Section>
+      </Section>}
 
     
-<Section number="3" title="Education Details">
+{part === "education" && <Section title="Education" note="Start with the highest qualification" badge="Optional">
   <div className="space-y-4">
     <div className="flex flex-wrap items-center justify-between gap-3">
       <p className="text-sm text-ink-500 dark:text-ink-300">
@@ -1523,10 +1554,10 @@ const handleSubmit = async () => {
       </div>
     ))}
   </div>
-</Section>
+</Section>}
 
 
-      <Section number="4" title="Training / Professional Membership">
+      {part === "education" && <Section title="Training and professional membership" badge="Optional">
         <RepeatableSection
           title="Training / Membership"
           items={form.trainingMemberships}
@@ -1548,10 +1579,10 @@ const handleSubmit = async () => {
           onRemove={(i) => removeArray("trainingMemberships", i)}
           onChange={(i, f, v) => updateArray("trainingMemberships", i, f, v)}
         />
-      </Section>
+      </Section>}
 
    
-<Section number="5" title="Languages Known">
+{part === "education" && <Section title="Languages known" badge="Optional">
   <p className="text-sm text-ink-500 dark:text-ink-300">
     Select the languages known by the employee and specify their skills.
   </p>
@@ -1680,10 +1711,10 @@ const handleSubmit = async () => {
   >
     + Add Another Language
   </button>
-</Section>
+</Section>}
 
 
-      <Section number="6" title="Previous Employment">
+      {part === "work" && <Section title="Past work" note="Start with the latest employer" badge="Optional">
         <RepeatableSection
           title="Previous Employment"
           items={form.previousEmployments}
@@ -1710,9 +1741,9 @@ const handleSubmit = async () => {
           onRemove={(i) => removeArray("previousEmployments", i)}
           onChange={(i, f, v) => updateArray("previousEmployments", i, f, v)}
         />
-      </Section>
+      </Section>}
 
-      <Section number="7" title="Family Particulars">
+      {part === "family" && <Section title="Family" note="Spouse, children, parents and dependents" badge="Optional">
         <div className="space-y-4">
           <h3 className="font-medium">Spouse Details (if applicable)</h3>
 
@@ -1833,10 +1864,10 @@ const handleSubmit = async () => {
             }
           />
         </div>
-      </Section>
+      </Section>}
 
      
-<Section number="8" title="Other Details">
+{part === "ids" && <Section title="ID numbers and declaration" note="The declaration at the end is needed" badge="Required">
   {ID_TYPES.map((documentType) => {
     const saved =
       form.otherDetails.identityDocuments.find(
@@ -1851,7 +1882,7 @@ const handleSubmit = async () => {
         <legend className="px-2 text-sm font-semibold text-ink-800 dark:text-ink-100">
           {documentType}
         </legend>
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
           {ID_FIELDS.map((field) => (
             <Field
               key={field.key}
@@ -1899,27 +1930,15 @@ const handleSubmit = async () => {
     showError={declarationMissing && !form.otherDetails.declarationAccepted}
     onChange={(field, value) => updateSection("otherDetails", field, value)}
   />
-</Section>
+</Section>}
 
 
     
-<Section number="9" title="Employee Documents">
-  <p className="text-sm text-ink-500 dark:text-ink-300">
-    Select the required documents below. Files will be attached to the
-    application and uploaded when you click Save Draft or Submit for
-    Verification.
+{part === "documents" && <Section title="Documents" note="PDF, JPG or PNG" badge="Required">
+  <p className="text-sm text-ink-600 dark:text-ink-300">
+    Files are uploaded when you save the draft or submit. The photo and the
+    signature have their own parts.
   </p>
-
-  <div className="mb-4 rounded-lg border border-brand-100 bg-brand-50 p-3 dark:border-ink-700 dark:bg-ink-800">
-    <p className="text-sm font-semibold text-brand-900 dark:text-white">
-      Required documents: {REQUIRED_DOCUMENT_NAMES.length}
-    </p>
-    <p className="mt-1 text-xs text-brand-800 dark:text-ink-100">
-      You can save an incomplete application as Draft. All required
-      documents must be attached before submission. The photograph is taken
-      in section 10 and the employee signs in section 11, both below.
-    </p>
-  </div>
 
   <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
     {DOCUMENT_NAMES.filter((name) => !CAPTURED_DOCUMENTS.includes(name)).map((documentName) => {
@@ -2059,10 +2078,10 @@ const handleSubmit = async () => {
       );
     })}
   </div>
-</Section>
+</Section>}
 
 
-<Section number="10" title="Employee Photo">
+{part === "photo" && <Section title="Photo" note="Take it with the camera or choose a file" badge="Required">
   <EmployeePhoto
     employeeId={employeeId}
     document={uploadedDocuments.findLast(
@@ -2074,9 +2093,9 @@ const handleSubmit = async () => {
       setSelectedFiles((previous) => ({ ...previous, [PHOTOGRAPH]: file }))
     }
   />
-</Section>
+</Section>}
 
-<Section number="11" title="Employee Signature">
+{part === "signature" && <Section title="Signature" note="The employee signs here" badge="Required">
   <EmployeeSignature
     document={uploadedDocuments.findLast(
       (doc) => doc.documentName === SIGNATURE
@@ -2088,11 +2107,11 @@ const handleSubmit = async () => {
       setSelectedFiles((previous) => ({ ...previous, [SIGNATURE]: file }))
     }
   />
-</Section>
+</Section>}
 
-  <div id="joining-kit-print">   
-<Section number="12" title="Joining Kit">
-  <div className="space-y-3">
+  {part === "policies" && <div className="space-y-4">
+<Section title="Policies" note="Open each one, read it with the employee and tick it">
+  <div id="joining-kit-print" className="space-y-3">
 
     {/* Acceptance of Terms & Conditions */}
     <div className="overflow-hidden rounded-xl border border-ink-200 dark:border-ink-700">
@@ -2214,8 +2233,8 @@ const handleSubmit = async () => {
       className="inline-block h-14 max-w-48 object-contain"
     />
   ) : (
-    <p className="text-xs text-ink-500 dark:text-ink-300">
-      The employee signs in section 11 above.
+    <p className="text-xs text-ink-500 dark:text-ink-300 print:h-10 print:opacity-0">
+      The employee signs in the Signature part.
     </p>
   )}
 
@@ -2286,8 +2305,8 @@ const handleSubmit = async () => {
       className="inline-block h-14 max-w-48 object-contain"
     />
   ) : (
-    <p className="text-xs text-ink-500 dark:text-ink-300">
-      The employee signs in section 11 above.
+    <p className="text-xs text-ink-500 dark:text-ink-300 print:h-10 print:opacity-0">
+      The employee signs in the Signature part.
     </p>
   )}
 
@@ -2363,8 +2382,8 @@ const handleSubmit = async () => {
       className="inline-block h-14 max-w-48 object-contain"
     />
   ) : (
-    <p className="text-xs text-ink-500 dark:text-ink-300">
-      The employee signs in section 11 above.
+    <p className="text-xs text-ink-500 dark:text-ink-300 print:h-10 print:opacity-0">
+      The employee signs in the Signature part.
     </p>
   )}
 
@@ -2530,8 +2549,8 @@ const handleSubmit = async () => {
                 className="inline-block h-14 max-w-48 object-contain"
               />
             ) : (
-              <p className="text-xs text-ink-500 dark:text-ink-300">
-                The employee signs in section 11 above.
+              <p className="text-xs text-ink-500 dark:text-ink-300 print:h-10 print:opacity-0">
+                The employee signs in the Signature part.
               </p>
             )}
           </div>
@@ -2567,7 +2586,7 @@ const handleSubmit = async () => {
         PENALTIES & PUNISHMENT POLICY – UTKAL GROUP
       </h3>
 
-      <div className="overflow-x-auto">
+      <div className="relative overflow-x-auto">
         <table className="w-full border-collapse border border-ink-300 dark:border-ink-600 text-sm">
           <thead>
             <tr className="bg-brand-50 dark:bg-ink-800">
@@ -2744,8 +2763,8 @@ const handleSubmit = async () => {
     className="inline-block h-14 max-w-48 object-contain"
   />
 ) : (
-  <p className="text-xs text-ink-500 dark:text-ink-300">
-    The employee signs in section 11 above.
+  <p className="text-xs text-ink-500 dark:text-ink-300 print:h-10 print:opacity-0">
+    The employee signs in the Signature part.
   </p>
 )}
         </div>
@@ -2834,7 +2853,7 @@ const handleSubmit = async () => {
         </p>
       </div>
 
-      <div className="overflow-x-auto">
+      <div className="relative overflow-x-auto">
         <table className="w-full border-collapse border border-ink-300 dark:border-ink-600 text-sm">
           <thead>
             <tr className="bg-brand-50 dark:bg-ink-800">
@@ -2960,8 +2979,8 @@ const handleSubmit = async () => {
     className="inline-block h-14 max-w-48 object-contain"
   />
 ) : (
-  <p className="text-xs text-ink-500 dark:text-ink-300">
-    The employee signs in section 11 above.
+  <p className="text-xs text-ink-500 dark:text-ink-300 print:h-10 print:opacity-0">
+    The employee signs in the Signature part.
   </p>
 )}
 
@@ -3179,8 +3198,8 @@ const handleSubmit = async () => {
     className="inline-block h-14 max-w-48 object-contain"
   />
 ) : (
-  <p className="text-xs text-ink-500 dark:text-ink-300">
-    The employee signs in section 11 above.
+  <p className="text-xs text-ink-500 dark:text-ink-300 print:h-10 print:opacity-0">
+    The employee signs in the Signature part.
   </p>
 )}
         </div>
@@ -3200,54 +3219,54 @@ const handleSubmit = async () => {
       window.print();
     }, 500);
   }}
-  className="mb-4 rounded-lg bg-brand-700 px-5 py-3 font-semibold text-white hover:bg-brand-800"
+  className="btn-outline"
 >
   Print Joining Kit & Policy Acceptance
 </button>
-</div>
-     
-      <div className="sticky bottom-3 z-20 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-ink-200 dark:border-ink-700 bg-white/95 dark:bg-ink-900/95 p-4 shadow-lg backdrop-blur">
-        <p
-          className={`max-w-2xl ${
-            message
-              ? "text-sm font-medium text-ink-800 dark:text-ink-100"
-              : "text-xs text-ink-500 dark:text-ink-300"
-          }`}
-        >
-          {message
-            ? message
-            : isAdmin
-            ? "Site HR submits the application for verification once it is complete."
-            : employeeId
-            ? "Application is linked to an existing employee record."
-            : "Save Draft or Submit. A new employee record will be created automatically."}
-        </p>
+</div>}
 
-        <div className="flex flex-wrap gap-3">
-          <button
-            type="button"
-            disabled={saving}
-            onClick={handleSaveDraft}
-            className={`${isSiteHR ? "btn-outline" : "btn-primary"} !px-5 !py-2.5`}
-          >
-            {saving
-              ? "Saving..."
-              : employeeId
-                ? "Save Changes"
-                : "Save as Draft"}
-          </button>
-
-          {isSiteHR && (
-            <button
-              type="button"
-              onClick={handleSubmit}
-              disabled={saving}
-              className="btn-primary !px-5 !py-2.5"
-            >
-              {saving ? "Submitting..." : "Submit for Verification"}
-            </button>
+          {message && (
+            <p role="status" className="rounded-lg border border-brand-200 bg-brand-50 px-4 py-3 text-sm text-brand-800 dark:border-ink-700 dark:bg-ink-800 dark:text-ink-100">
+              {message}
+            </p>
           )}
+
+          <div className="flex flex-wrap items-center gap-2.5">
+            {previousPart && (
+              <button type="button" className="btn-outline" onClick={() => goTo(previousPart[0])}>
+                <Icon name="left" size={16} /> {previousPart[1]}
+              </button>
+            )}
+            <button type="button" className="btn-soft ml-auto" disabled={saving} onClick={handleSaveDraft}>
+              {saving ? "Saving..." : editEmployeeId ? "Save changes" : "Save as draft"}
+            </button>
+            {nextPart ? (
+              <button type="button" className="btn-primary" onClick={() => goTo(nextPart[0])}>
+                Next: {nextPart[1]}
+              </button>
+            ) : (
+              isSiteHR && needed.length > 0 && (
+                <button type="button" className="btn-primary" disabled={saving} onClick={handleSubmit}>
+                  Submit for verification
+                </button>
+              )
+            )}
+          </div>
         </div>
+
+        <NeededList needed={needed} onSelect={goTo}>
+          {isAdmin ? (
+            <p className="mt-3 text-[13px] text-ink-500 dark:text-ink-300">
+              Site HR submits the form once it is complete.
+            </p>
+          ) : (
+            needed.length === 0 && (
+              <button type="button" className="btn-primary w-full" disabled={saving} onClick={handleSubmit}>
+                {saving ? "Please wait..." : "Submit for verification"}
+              </button>
+            )
+          )}
+        </NeededList>
       </div>
     </div>
   );

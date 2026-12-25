@@ -3,6 +3,7 @@ import api from "../api/axios";
 import useApi from "../hooks/useApi";
 import Modal from "./ui/Modal";
 import Notice from "./ui/Notice";
+import Panel from "./ui/Panel";
 import { companyName } from "../data/companies";
 import { errorMessage } from "../utils/format";
 
@@ -38,21 +39,18 @@ export default function EmployeeCodeSettings() {
   const set = (key) => (e) => setForm({ ...form, [key]: e.target.value });
 
   return (
-    <section className="card p-6">
-      <h3 className="card-title mb-1">Employee ID formats</h3>
-      <p className="mb-4 text-xs text-ink-500 dark:text-ink-400">
-        The ID each company gives to its next approved employee. Existing IDs never change.
-      </p>
+    <Panel title="Employee ID formats" subtitle="The ID each company gives to its next approved employee. Existing IDs never change.">
       <Notice>{error}</Notice>
       {loading && !data && <p className="text-sm text-ink-400">Loading...</p>}
       <ul className="divide-y divide-ink-100 dark:divide-ink-800">
         {(data?.configurations || []).map((config) => (
-          <li key={config.company} className="flex items-center justify-between gap-3 py-2 text-sm">
+          <li key={config.company} className="flex items-center justify-between gap-3 py-1 text-sm">
             <span className="text-ink-700 dark:text-ink-200">{companyName(config.company)}</span>
             <span className="flex items-center gap-3">
               <span className="font-medium tabular-nums text-ink-900 dark:text-white">{example(config)}</span>
               <button
-                className="btn-ghost !px-2 !py-1 text-xs"
+                type="button"
+                className="btn-ghost"
                 aria-label={`Edit ID format for ${companyName(config.company)}`}
                 onClick={() => {
                   setFormError("");
@@ -69,7 +67,8 @@ export default function EmployeeCodeSettings() {
       <Modal
         open={!!form}
         onClose={() => setForm(null)}
-        title={`Employee ID — ${companyName(form?.company)}`}
+        title="Employee ID format"
+        subtitle={companyName(form?.company)}
         footer={
           <>
             <button className="btn-outline" onClick={() => setForm(null)}>Cancel</button>
@@ -100,6 +99,6 @@ export default function EmployeeCodeSettings() {
           </form>
         )}
       </Modal>
-    </section>
+    </Panel>
   );
 }

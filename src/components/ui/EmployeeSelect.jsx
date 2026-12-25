@@ -12,7 +12,7 @@ export default function EmployeeSelect({ id, value, onChange }) {
         className="input"
         required
         value={value}
-        onChange={(e) => onChange(e.target.value)}
+        onChange={(e) => onChange(e.target.value, employees.find(({ _id }) => _id === e.target.value))}
       >
         <option value="">{loading ? "Loading employees..." : "Select employee"}</option>
         {employees.map((employee) => (

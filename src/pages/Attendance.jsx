@@ -1,27 +1,23 @@
-
 import { useCallback, useEffect, useMemo, useState } from "react";
+import ChartCard from "../components/charts/ChartCard";
+import ColumnChart from "../components/charts/ColumnChart";
+import StatusStrip from "../components/StatusStrip";
+import ActionMenu from "../components/ui/ActionMenu";
+import CompanySelect from "../components/ui/CompanySelect";
+import FormField from "../components/ui/FormField";
+import Icon from "../components/ui/Icon";
 import PageHeader from "../components/ui/PageHeader";
 import Notice from "../components/ui/Notice";
-import StatCard from "../components/ui/StatCard";
-import Badge from "../components/ui/Badge";
 import Modal from "../components/ui/Modal";
-import { errorMessage, formatDay, todayStr } from "../utils/format";
+import Panel from "../components/ui/Panel";
+import Person from "../components/ui/Person";
+import { ROLES, useAuth } from "../context/AuthContext";
+import { ATTENDANCE } from "../data/attendance";
+import useApi from "../hooks/useApi";
+import { addDays, errorMessage, formatDay, percent, plural, todayStr } from "../utils/format";
 import api from "../api/axios";
-import { companyName } from "../data/companies";
 
-const ATTENDANCE_STATUSES = [
-  { value: "PRESENT", label: "Present" },
-  { value: "ABSENT", label: "Absent" },
-  { value: "HALF_DAY", label: "Half Day" },
-  { value: "LEAVE", label: "Leave" },
-  { value: "WEEKLY_OFF", label: "Weekly Off" },
-];
-
-const FILTER_OPTIONS = [
-  { value: "ALL", label: "All Employees" },
-  { value: "PENDING", label: "Pending" },
-  ...ATTENDANCE_STATUSES,
-];
+const STATUSES = Object.entries(ATTENDANCE).map(([value, status]) => ({ value, ...status }));
 
 const getEmployeeId = (record) => {
   if (record.employee && typeof record.employee === "object") {
@@ -31,27 +27,60 @@ const getEmployeeId = (record) => {
   return record.employee;
 };
 
-const statusLabel = (status) => {
-  if (status === "PENDING") return "Pending";
-  return (
-    ATTENDANCE_STATUSES.find((item) => item.value === status)?.label || status
-  );
-};
-
 // Guards on night duty check out the next morning.
 const isNextDay = (checkIn, checkOut) => Boolean(checkIn && checkOut) && checkOut < checkIn;
 
 const NextDay = ({ show }) =>
-  show ? <p className="mt-1 text-xs text-ink-500 dark:text-ink-400">Next day</p> : null;
+  show ? <p className="mt-1 text-xs text-ink-500 dark:text-ink-300">Next day</p> : null;
+
+const weekdayName = (date) =>
+  new Date(`${date}T00:00:00`).toLocaleDateString("en-IN", { weekday: "short" });
+
+// One button for each status. Tapping the chosen one again clears it.
+function StatusButtons({ name, value, disabled, onChange }) {
+  return (
+    <div role="group" aria-label={`Status of ${name}`} className="flex gap-1.5">
+      {STATUSES.map((status) => {
+        const active = value === status.value;
+        return (
+          <button
+            key={status.value}
+            type="button"
+            title={status.label}
+            aria-label={`${status.label}: ${name}`}
+            aria-pressed={active}
+            disabled={disabled}
+            onClick={() => onChange(active ? "" : status.value)}
+            className={`h-11 flex-1 rounded-[9px] border text-sm font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-1 xl:h-9 xl:w-9 xl:flex-none ${
+              active
+                ? "border-transparent text-white"
+                : "border-ink-200 bg-white text-ink-600 enabled:hover:border-brand-400 enabled:hover:bg-brand-50 disabled:opacity-40 dark:border-ink-700 dark:bg-ink-900 dark:text-ink-300 dark:enabled:hover:bg-ink-800"
+            }`}
+            style={active ? { background: status.value === "WEEKLY_OFF" ? "#58617D" : status.value === "HALF_DAY" ? "#B94F00" : status.color } : undefined}
+          >
+            {status.letter}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+const COLUMNS = "xl:grid xl:grid-cols-[minmax(200px,1.4fr)_212px_112px_112px_minmax(120px,1fr)_84px] xl:items-center xl:gap-3";
 
 export default function Attendance() {
+  const { user } = useAuth();
+  const isHQ = user.role !== ROLES.HR;
   const [selectedDate, setSelectedDate] = useState(todayStr());
   const [employees, setEmployees] = useState([]);
   const [attendance, setAttendance] = useState([]);
   const [drafts, setDrafts] = useState({});
-  const [selectedEmployees, setSelectedEmployees] = useState([]);
+  const [company, setCompany] = useState("");
+  const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("ALL");
-  const [bulkStatus, setBulkStatus] = useState("");
+  const [holiday, setHoliday] = useState("");
+  const [touched, setTouched] = useState(false); // something chosen but not submitted
+  const [openId, setOpenId] = useState(""); // times and note, unfolded on a phone
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
@@ -61,6 +90,10 @@ export default function Attendance() {
   const [editError, setEditError] = useState("");
   const [corrected, setCorrected] = useState("");
 
+  const week = useApi(
+    `/insights/attendance-week?date=${selectedDate}${company ? `&company=${company}` : ""}`
+  );
+
   const loadData = useCallback(async () => {
     try {
       setLoading(true);
@@ -68,9 +101,9 @@ export default function Attendance() {
       setResult(null);
       setCorrected("");
       setDrafts({});
-      setSelectedEmployees([]);
+      setTouched(false);
 
-      const [rosterResponse, attendanceResponse, leaveResponse, policyResponse] = await Promise.all([
+      const [rosterResponse, attendanceResponse, leaveResponse, policyResponse, holidayResponse] = await Promise.all([
         api.get("/employees/attendance-roster"),
         api.get("/attendance", {
           params: { attendanceDate: selectedDate },
@@ -79,6 +112,7 @@ export default function Attendance() {
           params: { status: "APPROVED", date: selectedDate },
         }),
         api.get("/policy"),
+        api.get("/policy/holidays", { params: { date: selectedDate } }),
       ]);
       const roster = rosterResponse.data.employees || [];
       const isWeeklyOff =
@@ -87,11 +121,27 @@ export default function Attendance() {
         String(leave.employee)
       );
 
-      // The weekly off and approved leave are filled in; HR still checks and submits.
+      const holidays = holidayResponse.data.holidays;
+      const holidayOf = (employee) =>
+        holidays.find(
+          ({ companies }) => !companies.length || companies.includes(employee.employmentDetails?.company)
+        );
+
+      // The weekly off, holidays and approved leave are filled in; HR still
+      // checks and submits.
+      setHoliday(holidays.map(({ name }) => name).join(", "));
       setOnLeave(new Set(leaveIds));
       setDrafts({
         ...(isWeeklyOff &&
           Object.fromEntries(roster.map(({ _id }) => [String(_id), { status: "WEEKLY_OFF" }]))),
+        ...Object.fromEntries(
+          roster
+            .filter(holidayOf)
+            .map((employee) => [
+              String(employee._id),
+              { status: "WEEKLY_OFF", remarks: `Holiday: ${holidayOf(employee).name}` },
+            ])
+        ),
         ...Object.fromEntries(leaveIds.map((id) => [id, { status: "LEAVE" }])),
       });
 
@@ -124,119 +174,59 @@ export default function Attendance() {
     return map;
   }, [attendance]);
 
-  const getEffectiveStatus = (employee) => {
-    const id = String(employee._id);
-    const existing = markedEmployees.get(id);
+  const statusOf = (id) => markedEmployees.get(id)?.status || drafts[id]?.status || "";
 
-    if (existing) return existing.status;
-    if (drafts[id]?.status) return drafts[id].status;
-
-    return "PENDING";
-  };
-
-  const visibleEmployees = useMemo(() => {
-    return employees.filter((employee) => {
-      if (statusFilter === "ALL") return true;
-
-      const id = String(employee._id);
-      const existing = markedEmployees.get(id);
-      const currentStatus = existing?.status || drafts[id]?.status || "PENDING";
-
-      return currentStatus === statusFilter;
-    });
-  }, [employees, attendance, drafts, statusFilter, markedEmployees]);
-
-  const pendingCount = employees.filter(
-    (employee) => !markedEmployees.has(String(employee._id))
-  ).length;
-
-  const selectedCount = employees.filter(({ _id }) => {
-    const id = String(_id);
-    return !markedEmployees.has(id) && drafts[id]?.status;
-  }).length;
-
-  const selectedVisibleEmployees = visibleEmployees.filter((employee) =>
-    selectedEmployees.includes(String(employee._id))
+  // The people of the company chosen at the top
+  const team = employees.filter(
+    (employee) => !company || employee.employmentDetails?.company === company
   );
+  const term = search.trim().toLowerCase();
+  const visibleEmployees = team.filter((employee) => {
+    const status = statusOf(String(employee._id));
+    if (statusFilter === "PENDING" ? status : statusFilter !== "ALL" && status !== statusFilter) return false;
+    return [employee.personalDetails?.name, employee.employeeId, employee.employmentDetails?.clientSite].some(
+      (text) => String(text || "").toLowerCase().includes(term)
+    );
+  });
+
+  const counts = {};
+  team.forEach(({ _id }) => {
+    const status = markedEmployees.get(String(_id))?.status;
+    if (status) counts[status] = (counts[status] || 0) + 1;
+  });
+  const saved = Object.values(counts).reduce((sum, count) => sum + count, 0);
+
+  const unmarked = team.filter(({ _id }) => !markedEmployees.has(String(_id)));
+  const ready = unmarked.filter(({ _id }) => drafts[String(_id)]?.status);
+  const withoutStatus = unmarked.length - ready.length;
+  const rest = visibleEmployees.filter(({ _id }) => !statusOf(String(_id)));
 
   const updateDraft = (employeeId, field, value) => {
+    setTouched(true);
     setDrafts((previous) => ({
       ...previous,
-      [employeeId]: {
-        ...previous[employeeId],
-        [field]: value,
-      },
+      [employeeId]: { ...previous[employeeId], [field]: value },
     }));
   };
 
-  const toggleEmployee = (employeeId) => {
-    setSelectedEmployees((previous) =>
-      previous.includes(employeeId)
-        ? previous.filter((id) => id !== employeeId)
-        : [...previous, employeeId]
-    );
+  const markRest = (status) => {
+    setTouched(true);
+    setDrafts((previous) => ({
+      ...previous,
+      ...Object.fromEntries(
+        rest.map(({ _id }) => [String(_id), { ...previous[String(_id)], status }])
+      ),
+    }));
   };
 
-  const toggleSelectAll = () => {
-    const selectableIds = visibleEmployees
-      .filter((employee) => !markedEmployees.has(String(employee._id)))
-      .map((employee) => String(employee._id));
-
-    const allSelected =
-      selectableIds.length > 0 &&
-      selectableIds.every((id) => selectedEmployees.includes(id));
-
-    if (allSelected) {
-      setSelectedEmployees((previous) =>
-        previous.filter((id) => !selectableIds.includes(id))
-      );
-    } else {
-      setSelectedEmployees((previous) =>
-        [...new Set([...previous, ...selectableIds])]
-      );
-    }
-  };
-
-  const applyBulkStatus = () => {
-    if (!bulkStatus) {
-      setError("Please select a status to apply.");
-      return;
-    }
-
-    if (selectedEmployees.length === 0) {
-      setError("Please select at least one employee.");
-      return;
-    }
-
-    setError("");
-
-    setDrafts((previous) => {
-      const updated = { ...previous };
-
-      selectedEmployees.forEach((id) => {
-        if (!markedEmployees.has(id)) {
-          updated[id] = {
-            ...updated[id],
-            status: bulkStatus,
-          };
-        }
-      });
-
-      return updated;
-    });
-
-    setSelectedEmployees([]);
-    setBulkStatus("");
+  const changeDate = (date) => {
+    if (!date || date > todayStr()) return;
+    if (touched && !window.confirm("The statuses you chose are not submitted yet. Leave this day without saving them?")) return;
+    setSelectedDate(date);
   };
 
   const handleSubmit = async () => {
-    const records = employees
-      .filter((employee) => {
-        const alreadyMarked = markedEmployees.has(String(employee._id));
-        const hasStatus = drafts[String(employee._id)]?.status;
-
-        return !alreadyMarked && hasStatus;
-      })
+    const records = ready
       .map((employee) => {
         const draft = drafts[String(employee._id)];
 
@@ -249,11 +239,6 @@ export default function Attendance() {
         };
       });
 
-    if (!records.length) {
-      setError("Please select an attendance status for at least one employee.");
-      return;
-    }
-
     try {
       setSubmitting(true);
       setError("");
@@ -264,7 +249,7 @@ export default function Attendance() {
         records,
       });
 
-      await loadData();
+      await Promise.all([loadData(), week.reload()]);
       setResult(response.data);
     } catch (err) {
       setError(
@@ -292,7 +277,7 @@ export default function Attendance() {
       });
 
       setEditing(null);
-      await loadData();
+      await Promise.all([loadData(), week.reload()]);
       setCorrected(`Attendance of ${editing.employeeName} corrected.`);
     } catch (err) {
       setEditError(errorMessage(err, "Could not save the correction. Please try again."));
@@ -301,367 +286,196 @@ export default function Attendance() {
     }
   };
 
-  const allVisibleSelected =
-    visibleEmployees.filter(
-      (employee) => !markedEmployees.has(String(employee._id))
-    ).length > 0 &&
-    visibleEmployees
-      .filter((employee) => !markedEmployees.has(String(employee._id)))
-      .every((employee) =>
-        selectedEmployees.includes(String(employee._id))
-      );
+  const isToday = selectedDate === todayStr();
+  const days = (week.data?.days || []).map((day) => ({
+    ...day,
+    label: `${weekdayName(day.date)}${day.rate === null && day.WEEKLY_OFF ? " off" : ""}`,
+  }));
 
   return (
-    <div className="space-y-6">
-      <PageHeader
-        title="Attendance"
-        subtitle="Filter employees, select multiple employees and mark attendance."
-      >
-          <input
-            type="date"
-            aria-label="Attendance date"
-            className="input !w-auto"
-            value={selectedDate}
-            max={todayStr()}
-            onChange={(e) => e.target.value && setSelectedDate(e.target.value)}
-          />
-
-          <button
-            type="button"
-            className="btn-outline"
-            onClick={loadData}
-            disabled={loading}
-          >
-            Refresh
+    <div className="space-y-5">
+      <PageHeader title="Attendance" subtitle={isHQ ? "Mark, check and correct one day at a time." : `${user.assignedSite}. Tap a letter for each person, then submit.`}>
+        {isHQ && <CompanySelect value={company} onChange={setCompany} />}
+        <div className="flex items-end gap-1.5">
+          <button type="button" className="btn-outline !px-2.5" aria-label="Previous day" onClick={() => changeDate(addDays(selectedDate, -1))}>
+            <Icon name="left" size={16} />
           </button>
+          <FormField label="Date" type="date" max={todayStr()} value={selectedDate} onChange={(event) => changeDate(event.target.value)} />
+          <button type="button" className="btn-outline !px-2.5" aria-label="Next day" disabled={isToday} onClick={() => changeDate(addDays(selectedDate, 1))}>
+            <Icon name="right" size={16} />
+          </button>
+        </div>
       </PageHeader>
-
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-        <StatCard label="Total Employees" value={employees.length} icon="users" />
-        <StatCard label="Attendance Marked" value={attendance.length} icon="check" accent="green" />
-        <StatCard label="Pending Attendance" value={pendingCount} icon="clock" accent="orange" />
-      </div>
 
       <Notice>{error}</Notice>
       <Notice type="success">{corrected}</Notice>
-
       {result && (
-        <Notice type="success">
-          <p className="font-semibold">Attendance submission response</p>
-          <div className="mt-2 flex flex-wrap gap-5">
-            <span>Submitted: {result.totalSubmitted ?? 0}</span>
-            <span>Created: {result.createdCount ?? 0}</span>
-            <span>Failed: {result.failedCount ?? 0}</span>
-          </div>
-          {result.failedRecords?.length > 0 && (
-            <div className="mt-3">
-              {result.failedRecords.map((item, index) => (
-                <p key={index}>
-                  {item.employeeName || "Employee"}:{" "}
-                  {item.message || item.reason || "Could not save"}
-                </p>
-              ))}
-            </div>
-          )}
+        <Notice type={result.failedCount ? "warning" : "success"}>
+          <p>
+            Attendance saved for {plural(result.createdCount ?? 0, "person", "people")}.
+            {result.failedCount > 0 && ` ${result.failedCount} could not be saved:`}
+          </p>
+          {(result.failedRecords || []).map((item, index) => (
+            <p key={index} className="mt-1">
+              {item.employeeName || "Employee"}: {item.message || item.reason || "Could not save"}
+            </p>
+          ))}
         </Notice>
       )}
+      {holiday && !loading && (
+        <Notice type="warning">Holiday: {holiday}. People are filled in as a paid day off. Change the ones who worked.</Notice>
+      )}
 
-      <div className="card p-5">
-  <div className="flex flex-wrap items-center justify-between gap-4">
-    <div>
-      <h2 className="card-title">
-        Attendance Status Filter
-      </h2>
-      <p className="mt-1 text-sm text-ink-500 dark:text-ink-400">
-        Filter employees by their attendance status.
-      </p>
-    </div>
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+        <Panel title={isToday ? "Marked today" : `Marked on ${formatDay(selectedDate)}`} subtitle={`${saved} of ${plural(team.length, "person", "people")} saved`}>
+          <StatusStrip counts={counts} unmarked={unmarked.length} />
+        </Panel>
+        <ChartCard
+          title="Last 7 days"
+          subtitle="Share of working days attended"
+          columns={["Day", "Attendance"]}
+          rows={days.some((day) => day.rate !== null) ? days.map((day) => [formatDay(day.date), percent(day.rate)]) : []}
+          empty={week.loading ? "Loading..." : "Attendance appears here once it is marked."}
+        >
+          <ColumnChart
+            data={days}
+            xKey="date"
+            series={[["rate", "Attendance"]]}
+            labels
+            height={150}
+            domain={[0, 100]}
+            ticks={[0, 50, 100]}
+            formatX={(date) => days.find((day) => day.date === date)?.label || ""}
+            formatTip={formatDay}
+            formatY={(value) => `${value}%`}
+          />
+        </ChartCard>
+      </div>
 
-    <div className="w-full sm:w-64">
-      <label className="mb-2 block text-xs font-medium text-ink-500 dark:text-ink-400">
-        Select Attendance Status
-      </label>
-
-      <select
-        className="input w-full"
-        value={statusFilter}
-        onChange={(e) => setStatusFilter(e.target.value)}
-      >
-        {FILTER_OPTIONS.map((option) => (
-          <option key={option.value} value={option.value}>
-            {option.label}
-          </option>
-        ))}
-      </select>
-    </div>
-  </div>
-
-  <div className="mt-4 text-sm text-ink-500 dark:text-ink-400">
-    Showing{" "}
-    <span className="font-semibold text-ink-900 dark:text-white">
-      {visibleEmployees.length}
-    </span>{" "}
-    of {employees.length} employees
-  </div>
-</div>
-
-      <div className="card overflow-hidden">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-ink-100 p-5 dark:border-ink-800">
+      <section className="card">
+        <div className="flex flex-wrap items-end justify-between gap-3 p-5">
           <div>
-            <h2 className="card-title">
-              Daily Employee Attendance
-            </h2>
-            <p className="mt-1 text-sm text-ink-500 dark:text-ink-400">
-              Date: {formatDay(selectedDate)}
-            </p>
+            <h2 className="card-title">Mark attendance</h2>
+            <ul className="mt-1.5 flex flex-wrap gap-x-3.5 gap-y-1 text-xs text-ink-600 dark:text-ink-300">
+              {STATUSES.map((status) => (
+                <li key={status.value}><strong>{status.letter}</strong> {status.label}</li>
+              ))}
+            </ul>
           </div>
-
-          <span className="rounded-full bg-brand-50 px-3 py-1 text-sm font-medium text-brand-700 dark:bg-brand-500/10 dark:text-brand-300">
-            {selectedCount} ready to submit
-          </span>
+          <div className="flex w-full flex-wrap items-end gap-2.5 sm:w-auto">
+            <input type="search" aria-label="Search employees" className="input min-w-0 flex-1 sm:!w-52 sm:flex-none" placeholder="Name, ID or site" value={search} onChange={(event) => setSearch(event.target.value)} />
+            <select aria-label="Show" className="input !w-auto" value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}>
+              <option value="ALL">Everyone</option>
+              <option value="PENDING">No status yet</option>
+              {STATUSES.map((status) => <option key={status.value} value={status.value}>{status.label}</option>)}
+            </select>
+            <span className="flex w-full gap-1 sm:w-auto">
+              <button type="button" className="btn-soft flex-1" disabled={!rest.length} onClick={() => markRest("PRESENT")}>
+                Mark the rest Present
+              </button>
+              <ActionMenu
+                label="Mark the rest as something else"
+                items={STATUSES.slice(1).map((status) => ({
+                  label: `Mark the rest ${status.label}`,
+                  disabled: !rest.length,
+                  onClick: () => markRest(status.value),
+                }))}
+              />
+            </span>
+          </div>
         </div>
 
-        {loading ? (
-          <div className="p-10 text-center text-ink-500">
-            Loading attendance...
-          </div>
-        ) : employees.length === 0 ? (
-          <div className="p-10 text-center text-ink-500">
-            No approved active employees found in your assigned scope.
-          </div>
-        ) : (
-          <>
-            <div className="space-y-4 border-b border-ink-100 p-5 dark:border-ink-800">
-              <div className="flex flex-wrap items-center gap-3">
-                <label className="flex items-center gap-2 text-sm text-ink-700 dark:text-ink-300">
-                  <input
-                    type="checkbox"
-                    checked={allVisibleSelected}
-                    onChange={toggleSelectAll}
+        <div className={`hidden border-t px-5 py-3 table-head ${COLUMNS}`}>
+          <span>Employee</span><span>Status</span><span>In</span><span>Out</span><span>Note</span><span />
+        </div>
+        <ul className="space-y-3 border-ink-100 px-4 pb-4 dark:border-ink-800 xl:space-y-0 xl:divide-y xl:divide-ink-100 xl:px-0 xl:pb-0 dark:xl:divide-ink-800">
+          {visibleEmployees.map((employee) => {
+            const id = String(employee._id);
+            const existing = markedEmployees.get(id);
+            const draft = existing || drafts[id] || {};
+            const name = employee.personalDetails?.name || "Employee";
+            const job = employee.employmentDetails || {};
+            const field = (key, props) => (
+              <input
+                {...props}
+                aria-label={`${props.label} of ${name}`}
+                className="input"
+                value={draft[key] || ""}
+                onChange={(event) => updateDraft(id, key, event.target.value)}
+              />
+            );
+
+            return (
+              <li key={id} className={`rounded-xl border border-ink-100 p-3.5 dark:border-ink-800 xl:rounded-none xl:border-0 xl:px-5 xl:py-2.5 ${COLUMNS}`}>
+                <div className="mb-3 flex items-center justify-between gap-3 xl:mb-0">
+                  <Person
+                    name={name}
+                    detail={[employee.employeeId, isHQ && job.clientSite, onLeave.has(id) && "approved leave"].filter(Boolean).join(" · ")}
                   />
-                  Select all unmarked employees shown
-                </label>
-
-                <span className="text-sm text-ink-500">
-                  {selectedEmployees.length} selected
-                </span>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-3">
-                <select
-                  className="input max-w-[220px]"
-                  value={bulkStatus}
-                  onChange={(e) => setBulkStatus(e.target.value)}
-                >
-                  <option value="">Apply status to selected...</option>
-                  {ATTENDANCE_STATUSES.map((status) => (
-                    <option key={status.value} value={status.value}>
-                      {status.label}
-                    </option>
-                  ))}
-                </select>
-
-                <button
-                  type="button"
-                  className="btn-outline"
-                  onClick={applyBulkStatus}
-                  disabled={
-                    selectedEmployees.length === 0 || !bulkStatus
-                  }
-                >
-                  Apply to Selected
-                </button>
-              </div>
-            </div>
-
-            <div className="overflow-x-auto">
-              <table className="w-full min-w-[1100px] text-sm">
-                <thead>
-                  <tr className="table-head">
-                    <th className="p-4 font-medium">Select</th>
-                    <th className="p-4 font-medium">Employee</th>
-                    <th className="p-4 font-medium">Company / Site</th>
-                    <th className="p-4 font-medium">Status</th>
-                    <th className="p-4 font-medium">Check In</th>
-                    <th className="p-4 font-medium">Check Out</th>
-                    <th className="p-4 font-medium">Remarks</th>
-                    <th className="sticky right-0 bg-[#0C007E] p-4 text-right font-medium dark:bg-brand-800">
-                      Actions
-                    </th>
-                  </tr>
-                </thead>
-
-                <tbody>
-                  {visibleEmployees.map((employee) => {
-                    const id = String(employee._id);
-                    const existing = markedEmployees.get(id);
-                    const draft = drafts[id] || {};
-
-                    return (
-                      <tr
-                        key={id}
-                        className="table-row"
-                      >
-                        <td className="p-4">
-                          <input
-                            type="checkbox"
-                            checked={selectedEmployees.includes(id)}
-                            disabled={!!existing}
-                            onChange={() => toggleEmployee(id)}
-                          />
-                        </td>
-
-                        <td className="p-4">
-                          <p className="font-medium text-ink-900 dark:text-white">
-                            {employee.personalDetails?.name || "—"}
-                          </p>
-                          <p className="mt-1 text-xs text-ink-500">
-                            {employee.employeeId || "—"}
-                          </p>
-                        </td>
-
-                        <td className="p-4">
-                          <p className="text-ink-800 dark:text-ink-200">
-                            {companyName(employee.employmentDetails?.company)}
-                          </p>
-                          <p className="mt-1 text-xs text-ink-500">
-                            {employee.employmentDetails?.clientSite || "—"}
-                          </p>
-                        </td>
-
-                        <td className="p-4">
-                          {existing ? (
-                            <Badge status={statusLabel(existing.status)} />
-                          ) : (
-                            <select
-                              className="input min-w-[145px]"
-                              value={draft.status || ""}
-                              onChange={(e) =>
-                                updateDraft(id, "status", e.target.value)
-                              }
-                            >
-                              <option value="">Select status</option>
-                              {ATTENDANCE_STATUSES.map((status) => (
-                                <option
-                                  key={status.value}
-                                  value={status.value}
-                                >
-                                  {status.label}
-                                </option>
-                              ))}
-                            </select>
-                          )}
-                          {onLeave.has(id) && (
-                            <p className="mt-1 text-xs text-ink-500 dark:text-ink-400">
-                              Approved leave
-                            </p>
-                          )}
-                        </td>
-
-                        <td className="p-4">
-                          {existing ? (
-                            existing.checkIn || "—"
-                          ) : (
-                            <input
-                              type="time"
-                              className="input min-w-[115px]"
-                              value={draft.checkIn || ""}
-                              onChange={(e) =>
-                                updateDraft(id, "checkIn", e.target.value)
-                              }
-                            />
-                          )}
-                        </td>
-
-                        <td className="p-4">
-                          {existing ? (
-                            existing.checkOut || "—"
-                          ) : (
-                            <input
-                              type="time"
-                              className="input min-w-[115px]"
-                              value={draft.checkOut || ""}
-                              onChange={(e) =>
-                                updateDraft(id, "checkOut", e.target.value)
-                              }
-                            />
-                          )}
-                          <NextDay
-                            show={
-                              existing
-                                ? isNextDay(existing.checkIn, existing.checkOut)
-                                : isNextDay(draft.checkIn, draft.checkOut)
-                            }
-                          />
-                        </td>
-
-                        <td className="p-4">
-                          {existing ? (
-                            existing.remarks || "—"
-                          ) : (
-                            <input
-                              type="text"
-                              className="input min-w-[160px]"
-                              placeholder="Optional remarks"
-                              value={draft.remarks || ""}
-                              onChange={(e) =>
-                                updateDraft(id, "remarks", e.target.value)
-                              }
-                            />
-                          )}
-                        </td>
-
-                        {/* Stays in view when the table is wider than the screen */}
-                        <td className="sticky right-0 border-l border-ink-100 bg-white p-4 text-right dark:border-ink-800 dark:bg-ink-900">
-                          {existing && (
-                            <button
-                              type="button"
-                              className="btn-outline !px-3 !py-1.5 text-xs"
-                              aria-label={`Correct attendance of ${existing.employeeName}`}
-                              onClick={() => {
-                                setEditError("");
-                                setEditing({ ...existing, reason: "" });
-                              }}
-                            >
-                              Correct
-                            </button>
-                          )}
-                        </td>
-                      </tr>
-                    );
-                  })}
-
-                  {visibleEmployees.length === 0 && (
-                    <tr>
-                      <td
-                        colSpan={8}
-                        className="p-8 text-center text-ink-500"
-                      >
-                        No employees found for this status.
-                      </td>
-                    </tr>
+                  {!existing && (
+                    <button type="button" className="btn-ghost btn-small shrink-0 xl:hidden" aria-expanded={openId === id} onClick={() => setOpenId(openId === id ? "" : id)}>
+                      Time, note
+                    </button>
                   )}
-                </tbody>
-              </table>
-            </div>
+                </div>
+                <StatusButtons name={name} value={draft.status || ""} disabled={Boolean(existing)} onChange={(status) => updateDraft(id, "status", status)} />
 
-            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-ink-100 p-5 dark:border-ink-800">
-              <p className="text-sm text-ink-500 dark:text-ink-400">
-                Already marked: {attendance.length} · Pending: {pendingCount}
-              </p>
-
-              <button
-                type="button"
-                className="btn-primary"
-                onClick={handleSubmit}
-                disabled={submitting || selectedCount === 0}
-              >
-                {submitting ? "Submitting..." : "Submit Attendance"}
-              </button>
-            </div>
-          </>
+                {existing ? (
+                  <div className="mt-2.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-ink-600 dark:text-ink-300 xl:contents">
+                    <span className={existing.checkIn ? "" : "hidden xl:inline"}><span className="xl:hidden">In </span>{existing.checkIn || "—"}</span>
+                    <span className={existing.checkOut ? "" : "hidden xl:inline"}>
+                      <span className="xl:hidden">Out </span>{existing.checkOut || "—"}
+                      <NextDay show={isNextDay(existing.checkIn, existing.checkOut)} />
+                    </span>
+                    <span className={`min-w-0 break-words ${existing.remarks ? "" : "hidden xl:inline"}`}>{existing.remarks || "—"}</span>
+                    <button
+                      type="button"
+                      className="btn-soft btn-small ml-auto"
+                      aria-label={`Correct attendance of ${existing.employeeName}`}
+                      onClick={() => {
+                        setEditError("");
+                        setEditing({ ...existing, reason: "" });
+                      }}
+                    >
+                      Correct
+                    </button>
+                  </div>
+                ) : (
+                  <div className={`${openId === id ? "mt-3 grid grid-cols-2 gap-2.5" : "hidden"} xl:contents`}>
+                    <div>{field("checkIn", { type: "time", label: "Time in" })}</div>
+                    <div>
+                      {field("checkOut", { type: "time", label: "Time out" })}
+                      <NextDay show={isNextDay(draft.checkIn, draft.checkOut)} />
+                    </div>
+                    <div className="col-span-2 xl:col-span-1">{field("remarks", { type: "text", label: "Note", placeholder: "Note" })}</div>
+                    <span className="hidden xl:block" />
+                  </div>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+        {!visibleEmployees.length && (
+          <p className="px-5 pb-10 pt-4 text-center text-sm text-ink-500 dark:text-ink-300">
+            {loading ? "Loading attendance..." : employees.length ? "Nobody matches." : "No approved active employees found."}
+          </p>
         )}
-      </div>
+
+        <div className="sticky bottom-14 z-20 flex flex-wrap items-center justify-between gap-3 rounded-b-xl border-t border-ink-100 bg-white/95 px-5 py-3.5 backdrop-blur dark:border-ink-800 dark:bg-ink-900/95 lg:bottom-0">
+          <p className="text-sm text-ink-600 dark:text-ink-300" role="status">
+            {loading
+              ? "Loading..."
+              : !unmarked.length
+                ? "Everyone is marked for this day."
+                : withoutStatus
+                  ? `${withoutStatus} ${withoutStatus === 1 ? "person still needs" : "people still need"} a status`
+                  : `${ready.length} ready to submit`}
+          </p>
+          <button type="button" className="btn-primary w-full sm:w-auto" onClick={handleSubmit} disabled={submitting || loading || !ready.length}>
+            {submitting ? "Submitting..." : `Submit attendance${ready.length ? ` (${ready.length})` : ""}`}
+          </button>
+        </div>
+      </section>
 
       <Modal
         open={!!editing}
@@ -689,7 +503,7 @@ export default function Attendance() {
                 value={editing.status}
                 onChange={(e) => setEditing({ ...editing, status: e.target.value })}
               >
-                {ATTENDANCE_STATUSES.map((status) => (
+                {STATUSES.map((status) => (
                   <option key={status.value} value={status.value}>{status.label}</option>
                 ))}
               </select>

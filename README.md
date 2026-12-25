@@ -112,6 +112,10 @@ Corrections need a reason and keep the old values. Approved leave is filled in
 on the Attendance page, but HR still has to submit it. Once a payslip is
 finalized, attendance and leave for that month are locked until HQ reopens it.
 
+HQ adds holidays under Settings > Holidays, for all companies or some. On a
+holiday the Attendance page fills in a paid day off, and HR changes the people
+who worked.
+
 Every employee earns 1 paid leave day a month, starting with the joining month.
 Earned, sick and casual leave share it, and unused days carry forward until
 December. HQ changes this, and the usual weekly off day, under Settings >
@@ -134,11 +138,11 @@ payments, and takes off recoveries. HQ enters these amounts; the page shows the
 unused leave and the usual gratuity as a guide. It can be locked once the
 clearance list is complete, and then marked as paid.
 
-### Dashboard and notifications
+### Charts and notifications
 
-The Dashboard shows attendance, workforce, leave and payroll charts. HQ can
-choose one company; Site HR sees only its own site and no salaries. Every chart
-can be shown as a table.
+The Dashboard and most pages show charts for the work done there. HQ can choose
+one company; Site HR sees only its own site and no salaries. Every chart can be
+shown as a table.
 
 The bell lists work that is waiting. It is worked out from the records, so an
 entry goes away when the work is done. Each user chooses what it shows in
@@ -165,6 +169,9 @@ which is kept for reference only.
    - Paid in full: present, weekly off, and leave marked in attendance that is
      covered by an approved paid leave request. Half days count as half.
    - Not paid: absent, unpaid or unapproved leave, and days nobody marked.
+   - PF is worked out on basic salary up to the limit in `payrollRules.js`:
+     Rs 25,000 from 17 September 2026, Rs 15,000 before. September 2026 is worked
+     out in two parts.
 3. HQ adds any bonus or deduction, then finalizes. Site HR sees a payslip only
    once it is finalized. Marking it paid is a record; no money is sent.
 4. **Download sheets** makes Excel files from the finalized payslips: bank

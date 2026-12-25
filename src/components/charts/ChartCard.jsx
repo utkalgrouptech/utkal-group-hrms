@@ -6,16 +6,16 @@ export default function ChartCard({ title, subtitle, columns, rows, empty, class
   const hasRows = rows.length > 0;
 
   return (
-    <section className={`card min-w-0 p-6 ${className}`}>
+    <section className={`card min-w-0 p-5 ${className}`}>
       <div className="mb-4 flex items-start justify-between gap-3">
         <div>
           <h2 className="card-title">{title}</h2>
-          <p className="mt-1 text-xs text-ink-500 dark:text-ink-300">{subtitle}</p>
+          <p className="mt-0.5 text-[13px] text-ink-500 dark:text-ink-300">{subtitle}</p>
         </div>
         {hasRows && (
           <button
             type="button"
-            className="btn-ghost shrink-0 !px-2 !py-1 text-xs"
+            className="btn-ghost shrink-0 !min-h-8 !px-2 !py-1 text-xs"
             aria-pressed={asTable}
             aria-label={`${title}: show as ${asTable ? "chart" : "table"}`}
             onClick={() => setAsTable(!asTable)}
@@ -40,10 +40,10 @@ export default function ChartCard({ title, subtitle, columns, rows, empty, class
               </tr>
             </thead>
             <tbody>
-              {rows.map((row) => (
-                <tr key={row[0]} className="border-b border-ink-100 text-ink-700 last:border-0 dark:border-ink-800 dark:text-ink-200">
-                  {row.map((value, index) => (
-                    <td key={columns[index]} className={`py-2 ${index ? "pl-3 text-right tabular-nums" : ""}`}>{value}</td>
+              {rows.map((row, index) => (
+                <tr key={index} className="border-b border-ink-100 text-ink-700 last:border-0 dark:border-ink-800 dark:text-ink-200">
+                  {row.map((value, column) => (
+                    <td key={columns[column]} className={`py-2 ${column ? "pl-3 text-right tabular-nums" : ""}`}>{value}</td>
                   ))}
                 </tr>
               ))}

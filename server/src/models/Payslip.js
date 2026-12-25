@@ -28,6 +28,8 @@ const payslipSchema = new mongoose.Schema(
     bonus: n,
     grossEarnings: n,
 
+    // Basic pay that PF was worked out on. Missing on older payslips.
+    pfWages: Number,
     pf: n,
     esi: n,
     professionalTax: n,
@@ -41,6 +43,8 @@ const payslipSchema = new mongoose.Schema(
     finalizedBy: adminRef,
     finalizedAt: { type: Date, default: null },
     paidAt: { type: Date, default: null },
+    // When it was last included in a downloaded bank sheet
+    bankSheetAt: { type: Date, default: null },
     // Set when this salary is paid with a final settlement
     exit: { type: mongoose.Schema.Types.ObjectId, ref: "Exit", default: null },
   },

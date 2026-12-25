@@ -10,8 +10,15 @@ const taskSchema = new mongoose.Schema(
     status: { type: String, enum: ["TO_DO", "IN_PROGRESS", "DONE"], default: "TO_DO" },
     dueDate: { type: String, required: [true, "Due date is required"] },
     assignedBy: adminRef,
+    // When it was marked done. Empty again if the task is reopened.
+    completedAt: { type: Date, default: null },
   },
   { timestamps: true }
 );
+
+taskSchema.pre("save", function setCompletedAt() {
+  if (!this.isModified("status")) return;
+  this.completedAt = this.status === "DONE" ? new Date() : null;
+});
 
 export default mongoose.model("Task", taskSchema);

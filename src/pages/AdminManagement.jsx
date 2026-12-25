@@ -1,687 +1,242 @@
-
-import { useEffect, useState } from "react";
-import PageHeader from "../components/ui/PageHeader";
-import Notice from "../components/ui/Notice";
-import Modal from "../components/ui/Modal";
+import { useState } from "react";
 import api from "../api/axios";
-import { useAuth, ROLES } from "../context/AuthContext";
+import AccountDialog from "../components/AccountDialog";
+import ChartCard from "../components/charts/ChartCard";
+import RankedBars from "../components/charts/RankedBars";
+import ActionMenu from "../components/ui/ActionMenu";
+import FormField from "../components/ui/FormField";
+import Icon from "../components/ui/Icon";
+import Notice from "../components/ui/Notice";
+import PageHeader from "../components/ui/PageHeader";
+import Pager from "../components/ui/Pager";
+import Panel from "../components/ui/Panel";
+import Person from "../components/ui/Person";
+import Pill from "../components/ui/Pill";
+import StatCard from "../components/ui/StatCard";
+import { ROLES, ROLE_LABEL, useAuth } from "../context/AuthContext";
+import { companyName } from "../data/companies";
+import useApi from "../hooks/useApi";
+import { daysBetween, errorMessage, plural, todayStr } from "../utils/format";
 
-import { COMPANIES, companyName } from "../data/companies";
+const PAGE_SIZE = 20;
+const SHOWN = 6; // rows in each card before "Show all"
+const LOW = 75; // less than this share of days marked on time is shown in orange
 
-const EMPTY_EDIT = {
-  name: "",
-  email: "",
-  password: "",
-  assignedCompany: "",
-  assignedSite: "",
+const indiaDay = (time) => new Date(time).toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
+const daysSince = (time) => daysBetween(indiaDay(time), todayStr());
+
+// The app started to record this in December 2026, so older ones are unknown.
+const lastSignIn = (time) => {
+  if (!time) return "Not recorded yet";
+  const days = daysSince(time);
+  if (days <= 0) return `Today, ${new Date(time).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" })}`;
+  if (days === 1) return "Yesterday";
+  return days < 60 ? `${days} days ago` : `${Math.floor(days / 30)} months ago`;
 };
+const unused = (admin) => admin.isActive && admin.lastLoginAt && daysSince(admin.lastLoginAt) > 30;
 
 export default function AdminManagement() {
   const { user } = useAuth();
+  const { data, error, loading, reload } = useApi("/admins");
+  const { data: insights, error: insightsError, reload: reloadInsights } = useApi("/insights/accounts");
+  const admins = data?.admins || [];
 
-  const isSuperAdmin = user?.role === ROLES.SUPER_ADMIN;
+  const [search, setSearch] = useState("");
+  const [role, setRole] = useState("");
+  const [status, setStatus] = useState("");
+  const [page, setPage] = useState(1);
+  const [allRates, setAllRates] = useState(false);
+  const [allSites, setAllSites] = useState(false);
+  const [dialog, setDialog] = useState(null); // the login to change, or what to start a new one from
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState(null); // { type, text }
 
-  const [admins, setAdmins] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [submitting, setSubmitting] = useState(false);
-  const [showPassword, setShowPassword] = useState(false);
-  const [error, setError] = useState("");
-  const [success, setSuccess] = useState("");
+  const active = admins.filter((admin) => admin.isActive);
+  const headOffice = active.filter((admin) => admin.role !== "HR").length;
+  const idle = admins.filter(unused).length;
+  const disabled = admins.length - active.length;
+  const onTime = insights?.onTime || [];
+  const uncovered = insights?.sitesWithoutLogin || [];
+  const sites = [
+    ...admins.filter((admin) => admin.assignedSite).map((admin) => ({ company: admin.assignedCompany, clientSite: admin.assignedSite })),
+    ...uncovered,
+  ];
 
-  // Edit account states
-  const [editingAdmin, setEditingAdmin] = useState(null);
-  const [editForm, setEditForm] = useState(EMPTY_EDIT);
-  const [editSubmitting, setEditSubmitting] = useState(false);
-  const [editError, setEditError] = useState("");
-  const [editSuccess, setEditSuccess] = useState("");
-  const [showEditPassword, setShowEditPassword] = useState(false);
-  const [togglingId, setTogglingId] = useState("");
-  const [listMessage, setListMessage] = useState(null); // { type, text }
-
-  const [form, setForm] = useState({
-    name: "",
-    email: "",
-    password: "",
-    role: "HR",
-    assignedCompany: "",
-    assignedSite: "",
-  });
-
-  const loadAdmins = async () => {
-    try {
-      setLoading(true);
-      setError("");
-
-      const response = await api.get("/admins");
-      setAdmins(response.data.admins || []);
-    } catch (err) {
-      setError(
-        err.response?.data?.message || "Unable to load accounts."
-      );
-    } finally {
-      setLoading(false);
-    }
+  const term = search.trim().toLowerCase();
+  const listed = admins.filter(
+    (admin) =>
+      (!role || admin.role === role) &&
+      (!status || (status === "UNUSED" ? unused(admin) : admin.isActive === (status === "ACTIVE"))) &&
+      [admin.name, admin.email, admin.assignedSite, admin.assignedCompany && companyName(admin.assignedCompany)].some((text) =>
+        String(text || "").toLowerCase().includes(term)
+      )
+  );
+  const filter = (setter) => (event) => {
+    setter(event.target.value);
+    setPage(1);
   };
 
-  useEffect(() => {
-    loadAdmins();
-  }, []);
-
-  const handleChange = (e) => {
-    const { name, value } = e.target;
-
-    setForm((prev) => ({
-      ...prev,
-      [name]: value,
-      ...(name === "role"
-        ? { assignedCompany: "", assignedSite: "" }
-        : {}),
-    }));
-
-    setError("");
-    setSuccess("");
+  const refresh = () => Promise.all([reload(), reloadInsights()]);
+  const open = (account) => {
+    setMessage(null);
+    setDialog(account);
   };
 
-  const handleSubmit = async (e) => {
-    e.preventDefault();
-
-    setError("");
-    setSuccess("");
-
-    if (form.password.length < 8) {
-      setError("Password must contain at least 8 characters.");
-      return;
-    }
-
-    if (
-      form.role === "HR" &&
-      (!form.assignedCompany || !form.assignedSite.trim())
-    ) {
-      setError("Please select a company and enter the assigned site.");
-      return;
-    }
-
-    try {
-      setSubmitting(true);
-
-      const payload = {
-        name: form.name.trim(),
-        email: form.email.trim(),
-        password: form.password,
-        role: form.role,
-        ...(form.role === "HR"
-          ? {
-              assignedCompany: form.assignedCompany,
-              assignedSite: form.assignedSite.trim(),
-            }
-          : {}),
-      };
-
-      const response = await api.post("/admins", payload);
-
-      setSuccess(response.data.message || "Account created successfully.");
-
-      setForm({
-        name: "",
-        email: "",
-        password: "",
-        role: "HR",
-        assignedCompany: "",
-        assignedSite: "",
-      });
-
-      await loadAdmins();
-    } catch (err) {
-      setError(
-        err.response?.data?.message || "Unable to create account."
-      );
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
-  // Open Edit Popup
-  const handleEditClick = (admin) => {
-    setEditingAdmin(admin);
-    setEditForm({
-      name: admin.name || "",
-      email: admin.email || "",
-      password: "",
-      assignedCompany: admin.assignedCompany || "",
-      assignedSite: admin.assignedSite || "",
-    });
-    setEditError("");
-    setEditSuccess("");
-    setShowEditPassword(false);
-  };
-
-  // Close Edit Popup
-  const closeEditModal = () => {
-    if (editSubmitting) return;
-
-    setEditingAdmin(null);
-    setEditForm(EMPTY_EDIT);
-    setEditError("");
-    setEditSuccess("");
-  };
-
-  // Save edited account
-  const handleEditSubmit = async (e) => {
-    e.preventDefault();
-
-    setEditError("");
-    setEditSuccess("");
-
-    if (!editForm.name.trim()) {
-      setEditError("Please enter the account holder's name.");
-      return;
-    }
-
-    if (
-      editForm.password &&
-      editForm.password.length < 8
-    ) {
-      setEditError("New password must contain at least 8 characters.");
-      return;
-    }
-
-    try {
-      setEditSubmitting(true);
-
-      const payload = {
-        name: editForm.name.trim(),
-        email: editForm.email.trim(),
-        ...(editingAdmin.role === "HR" && {
-          assignedCompany: editForm.assignedCompany,
-          assignedSite: editForm.assignedSite.trim(),
-        }),
-      };
-
-      // Send password only when entered
-      if (editForm.password.trim()) {
-        payload.password = editForm.password;
-      }
-
-      const response = await api.patch(
-        `/admins/${editingAdmin._id}`,
-        payload
-      );
-
-      setEditSuccess(
-        response.data.message || "Account updated successfully."
-      );
-
-      await loadAdmins();
-
-      setTimeout(() => {
-        setEditingAdmin(null);
-        setEditForm(EMPTY_EDIT);
-        setEditSuccess("");
-      }, 800);
-    } catch (err) {
-      setEditError(
-        err.response?.data?.message || "Unable to update account."
-      );
-    } finally {
-      setEditSubmitting(false);
-    }
-  };
-
-  const toggleAccount = async (admin) => {
+  const toggle = async (admin) => {
     const confirmed = window.confirm(
       admin.isActive
-        ? `Disable the account of ${admin.name}? They are signed out at once and cannot sign in until it is enabled again.`
-        : `Enable the account of ${admin.name}? They can sign in again with their password.`
+        ? `Disable the login of ${admin.name}? They are signed out at once and cannot sign in until it is enabled again.`
+        : `Enable the login of ${admin.name}? They can sign in again with their password.`
     );
     if (!confirmed) return;
-
     try {
-      setTogglingId(admin._id);
-      setListMessage(null);
+      setBusy(true);
+      setMessage(null);
       await api.patch(`/admins/${admin._id}`, { isActive: !admin.isActive });
-      await loadAdmins();
-      setListMessage({
-        type: "success",
-        text: `${admin.name}'s account is ${admin.isActive ? "disabled" : "enabled"}.`,
-      });
+      await refresh();
+      setMessage({ type: "success", text: `The login of ${admin.name} is ${admin.isActive ? "disabled" : "enabled"}.` });
     } catch (err) {
-      setListMessage({
-        type: "error",
-        text: err.response?.data?.message || "Unable to change the account.",
-      });
+      setMessage({ type: "error", text: errorMessage(err, "Could not change the login.") });
     } finally {
-      setTogglingId("");
+      setBusy(false);
     }
   };
 
-  // Offered while typing, so the same site is not spelled two ways. Site HR
-  // sees only employees whose site is spelled exactly the same.
-  const knownSites = (company) =>
-    [
-      ...new Set(
-        admins
-          .filter((admin) => admin.assignedSite && (!company || admin.assignedCompany === company))
-          .map((admin) => admin.assignedSite)
-      ),
-    ].sort();
-
   return (
-    <div className="space-y-6">
-      {/* Page Heading */}
-      <PageHeader
-        title="Admin Management"
-        subtitle="Create and manage Headquarter Admin and Site HR accounts."
-      />
+    <div className="space-y-5">
+      <PageHeader title="Admin Management" subtitle="Logins for Head Office and Site HR.">
+        <button type="button" className="btn-primary" onClick={() => open({})}>
+          <Icon name="plus" size={16} /> Create login
+        </button>
+      </PageHeader>
 
-      {/* Create Account */}
-      <section className="card p-6">
-        <div className="mb-5">
-          <h2 className="card-title">
-            Create New Account
-          </h2>
-          <p className="mt-1 text-xs text-ink-500 dark:text-ink-400">
-            {isSuperAdmin
-              ? "You can create Headquarter Admin and Site HR accounts."
-              : "You can create Site HR accounts for assigned companies."}
-          </p>
-        </div>
+      <Notice>{error || insightsError}</Notice>
+      <Notice type={message?.type}>{message?.text}</Notice>
 
-        <form onSubmit={handleSubmit} className="space-y-4">
-          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-            <div>
-              <label className="label">Full Name *</label>
-              <input
-                className="input"
-                name="name"
-                value={form.name}
-                onChange={handleChange}
-                placeholder="Enter full name"
-                required
-              />
-            </div>
+      <div className="grid grid-cols-2 gap-4 xl:grid-cols-4">
+        <StatCard label="Logins" value={data && active.length} note={data && `${headOffice} Head Office, ${active.length - headOffice} Site HR`} icon="user-cog" />
+        <StatCard label="Sites without a login" value={insights && uncovered.length} note={insights && (uncovered.length ? "No Site HR marks attendance" : "Every site has one")} tone={uncovered.length ? "bad" : "good"} icon="alert" />
+        <StatCard label="Not used in 30 days" value={data && idle} note={idle ? "Check if still needed" : "None"} tone={idle ? "warn" : undefined} icon="clock" />
+        <StatCard label="Disabled" value={data && disabled} note="Cannot sign in" icon="x" />
+      </div>
 
-            <div>
-              <label className="label">Email Address *</label>
-              <input
-                className="input"
-                type="email"
-                name="email"
-                value={form.email}
-                onChange={handleChange}
-                placeholder="Enter email address"
-                required
-              />
-            </div>
-
-            <div>
-              <label className="label">Password *</label>
-              <div className="relative">
-                <input
-                  className="input pr-12"
-                  type={showPassword ? "text" : "password"}
-                  name="password"
-                  value={form.password}
-                  onChange={handleChange}
-                  placeholder="Minimum 8 characters"
-                  minLength={8}
-                  required
-                />
-
-                <button
-                  type="button"
-                  onClick={() => setShowPassword((prev) => !prev)}
-                  className="absolute inset-y-0 right-3 flex items-center text-ink-400 hover:text-brand-600 dark:hover:text-brand-400"
-                  aria-label={showPassword ? "Hide password" : "Show password"}
-                >
-                  {showPassword ? "Hide" : "Show"}
-                </button>
-              </div>
-            </div>
-
-            <div>
-              <label className="label">Account Role *</label>
-              <select
-                className="input"
-                name="role"
-                value={form.role}
-                onChange={handleChange}
-                required
-              >
-                <option value="HR">Site HR</option>
-                {isSuperAdmin && (
-                  <option value="ADMIN">Headquarter HR (ADMIN)</option>
-                )}
-              </select>
-            </div>
-
-            {form.role === "HR" && (
-              <>
-                <div>
-                  <label className="label">Assigned Company *</label>
-                  <select
-                    className="input"
-                    name="assignedCompany"
-                    value={form.assignedCompany}
-                    onChange={handleChange}
-                    required
-                  >
-                    <option value="">Select company</option>
-                    {COMPANIES.map((company) => (
-                      <option key={company.code} value={company.code}>
-                        {company.name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div>
-                  <label className="label">Assigned Site *</label>
-                  <input
-                    className="input"
-                    name="assignedSite"
-                    value={form.assignedSite}
-                    onChange={handleChange}
-                    placeholder="e.g. Jayraj"
-                    list="new-account-sites"
-                    required
-                  />
-                  <datalist id="new-account-sites">
-                    {knownSites(form.assignedCompany).map((site) => (
-                      <option key={site} value={site} />
-                    ))}
-                  </datalist>
-                </div>
-              </>
-            )}
-          </div>
-
-          <Notice>{error}</Notice>
-
-          <Notice type="success">{success}</Notice>
-
-          <div className="flex justify-end">
-            <button
-              type="submit"
-              className="btn-primary"
-              disabled={submitting}
-            >
-              {submitting ? "Creating..." : "Create Account"}
-            </button>
-          </div>
-        </form>
-      </section>
-
-      {/* Account List */}
-      <section className="card overflow-hidden">
-        <div className="flex items-center justify-between border-b border-ink-100 p-5 dark:border-ink-800">
-          <div>
-            <h2 className="card-title">
-              Existing Accounts
-            </h2>
-            <p className="mt-1 text-xs text-ink-500 dark:text-ink-400">
-              {admins.length} account(s) found
-            </p>
-          </div>
-
-          <button
-            type="button"
-            onClick={loadAdmins}
-            className="btn-outline"
-            disabled={loading}
-          >
-            {loading ? "Loading..." : "Refresh"}
-          </button>
-        </div>
-
-        {listMessage && (
-          <div className="p-5 pb-0">
-            <Notice type={listMessage.type}>{listMessage.text}</Notice>
-          </div>
-        )}
-
-        {loading ? (
-          <div className="p-8 text-center text-sm text-ink-500">
-            Loading accounts...
-          </div>
-        ) : admins.length === 0 ? (
-          <div className="p-8 text-center text-sm text-ink-500">
-            No accounts found.
-          </div>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[850px] text-left">
-              <thead>
-                <tr className="table-head">
-                  <th className="px-5 py-3 font-semibold">Name</th>
-                  <th className="px-5 py-3 font-semibold">Email</th>
-                  <th className="px-5 py-3 font-semibold">Role</th>
-                  <th className="px-5 py-3 font-semibold">Company / Site</th>
-                  <th className="px-5 py-3 font-semibold">Status</th>
-                  <th className="px-5 py-3 font-semibold">Action</th>
-                </tr>
-              </thead>
-
-              <tbody className="divide-y divide-ink-100 dark:divide-ink-800">
-                {admins.map((admin) => (
-                  <tr key={admin._id}>
-                    <td className="px-5 py-4 text-sm font-medium text-ink-900 dark:text-white">
-                      {admin.name}
-                    </td>
-
-                    <td className="px-5 py-4 text-sm text-ink-500 dark:text-ink-300">
-                      {admin.email}
-                    </td>
-
-                    <td className="px-5 py-4">
-                      <span className="rounded-full bg-brand-50 px-2.5 py-1 text-xs font-semibold text-brand-700 dark:bg-brand-950 dark:text-brand-300">
-                        {admin.role === "ADMIN" ? "HQ Admin" : "Site HR"}
-                      </span>
-                    </td>
-
-                    <td className="px-5 py-4 text-sm text-ink-500 dark:text-ink-300">
-                      {admin.role === "HR"
-                        ? `${companyName(admin.assignedCompany)} / ${admin.assignedSite || "-"}`
-                        : "Headquarter"}
-                    </td>
-
-                    <td className="px-5 py-4">
-                      <span
-                        className={`rounded-full px-2.5 py-1 text-xs font-semibold ${
-                          admin.isActive
-                            ? "bg-green-50 text-green-700 dark:bg-green-950 dark:text-green-300"
-                            : "bg-red-50 text-red-700 dark:bg-red-950 dark:text-red-300"
-                        }`}
-                      >
-                        {admin.isActive ? "Active" : "Inactive"}
-                      </span>
-                    </td>
-
-                    <td className="whitespace-nowrap px-5 py-4">
-                      <button
-                        type="button"
-                        onClick={() => handleEditClick(admin)}
-                        className="btn-outline !px-3 !py-1.5 !text-xs"
-                      >
-                        Edit
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => toggleAccount(admin)}
-                        disabled={togglingId === admin._id}
-                        aria-label={`${admin.isActive ? "Disable" : "Enable"} the account of ${admin.name}`}
-                        className={`btn-ghost ml-2 !px-3 !py-1.5 !text-xs disabled:opacity-50 ${
-                          admin.isActive
-                            ? "!text-red-600 dark:!text-red-400"
-                            : "!text-green-700 dark:!text-green-400"
-                        }`}
-                      >
-                        {admin.isActive ? "Disable" : "Enable"}
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </section>
-
-      {/* Edit Account Popup */}
-      {editingAdmin && (
-        <Modal
-          open
-          onClose={closeEditModal}
-          title="Edit Account"
-          subtitle="Update account details or reset the password."
+      <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-2">
+        <ChartCard
+          title="Attendance marked on time"
+          subtitle="By noon the next day, last 30 days. Lowest first."
+          columns={["Site HR", "On time"]}
+          rows={onTime.map((row) => [`${row.name}, ${row.site}`, `${row.rate}%`])}
+          empty={insights ? "Shown once a Site HR has employees." : "Loading..."}
         >
-            <div className="mb-5 rounded-lg bg-ink-50 p-3 dark:bg-ink-800">
-              <p className="text-xs text-ink-500 dark:text-ink-400">
-                Account email
-              </p>
-              <p className="mt-1 text-sm font-medium text-ink-900 dark:text-white">
-                {editingAdmin.email}
-              </p>
-              <p className="mt-1 text-xs text-ink-500 dark:text-ink-400">
-                {editingAdmin.role === "ADMIN"
-                  ? "Headquarter HR"
-                  : `${companyName(editingAdmin.assignedCompany)} / ${editingAdmin.assignedSite || ""}`}
-              </p>
-            </div>
+          <RankedBars
+            max={100}
+            rows={(allRates ? onTime : onTime.slice(0, SHOWN)).map((row) => ({ key: row.id, name: `${row.name}, ${row.site}`, value: row.rate, text: `${row.rate}%`, alert: row.rate < LOW }))}
+          />
+          {onTime.length > SHOWN && (
+            <button type="button" className="btn-ghost mt-3 w-full" onClick={() => setAllRates(!allRates)}>
+              {allRates ? "Show less" : `Show all ${onTime.length}`}
+            </button>
+          )}
+        </ChartCard>
 
-            <form onSubmit={handleEditSubmit} className="space-y-4">
-              <div>
-                <label className="label">Full Name *</label>
-                <input
-                  className="input"
-                  value={editForm.name}
-                  onChange={(e) =>
-                    setEditForm((prev) => ({
-                      ...prev,
-                      name: e.target.value,
-                    }))
-                  }
-                  placeholder="Enter full name"
-                  required
-                />
-              </div>
-
-              <div>
-                <label className="label" htmlFor="edit-email">Email Address *</label>
-                <input
-                  id="edit-email"
-                  className="input"
-                  type="email"
-                  value={editForm.email}
-                  onChange={(e) =>
-                    setEditForm((prev) => ({ ...prev, email: e.target.value }))
-                  }
-                  required
-                />
-              </div>
-
-              {editingAdmin.role === "HR" && (
-                <>
-                  <div>
-                    <label className="label" htmlFor="edit-company">Assigned Company *</label>
-                    <select
-                      id="edit-company"
-                      className="input"
-                      value={editForm.assignedCompany}
-                      onChange={(e) =>
-                        setEditForm((prev) => ({ ...prev, assignedCompany: e.target.value }))
-                      }
-                      required
-                    >
-                      <option value="">Select company</option>
-                      {COMPANIES.map((company) => (
-                        <option key={company.code} value={company.code}>
-                          {company.name}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-
-                  <div>
-                    <label className="label" htmlFor="edit-site">Assigned Site *</label>
-                    <input
-                      id="edit-site"
-                      className="input"
-                      value={editForm.assignedSite}
-                      onChange={(e) =>
-                        setEditForm((prev) => ({ ...prev, assignedSite: e.target.value }))
-                      }
-                      list="edit-account-sites"
-                      required
-                    />
-                    <datalist id="edit-account-sites">
-                      {knownSites(editForm.assignedCompany).map((site) => (
-                        <option key={site} value={site} />
-                      ))}
-                    </datalist>
-                    <p className="mt-1 text-xs text-ink-500 dark:text-ink-400">
-                      Moving the account changes which employees they see. The
-                      employees stay at their own site.
-                    </p>
-                  </div>
-                </>
+        <Panel title="Sites that need a login" subtitle="Employees with no Site HR">
+          {uncovered.length ? (
+            <>
+              <ul className="divide-y divide-ink-100 border-t border-ink-100 dark:divide-ink-800 dark:border-ink-800">
+                {(allSites ? uncovered : uncovered.slice(0, SHOWN)).map((site) => (
+                  <li key={`${site.company} ${site.clientSite}`} className="flex items-center justify-between gap-3 py-2.5">
+                    <Person name={site.clientSite || "No site name"} detail={`${companyName(site.company)}, ${plural(site.employees, "employee")}`} />
+                    <button type="button" className="btn-soft shrink-0" aria-label={`Create login for ${site.clientSite}`} onClick={() => open({ assignedCompany: site.company, assignedSite: site.clientSite })}>
+                      Create login
+                    </button>
+                  </li>
+                ))}
+              </ul>
+              {uncovered.length > SHOWN && (
+                <button type="button" className="btn-ghost mt-2 w-full" onClick={() => setAllSites(!allSites)}>
+                  {allSites ? "Show less" : `Show all ${uncovered.length}`}
+                </button>
               )}
+            </>
+          ) : (
+            <p className="rounded-lg bg-brand-50/60 px-6 py-8 text-center text-sm text-ink-500 dark:bg-ink-800/40 dark:text-ink-300">
+              {insights ? "Every site with employees has a Site HR login." : "Loading..."}
+            </p>
+          )}
+        </Panel>
+      </div>
 
-              <div>
-                <label className="label">New Password</label>
-                <div className="relative">
-                  <input
-                    className="input pr-16"
-                    type={showEditPassword ? "text" : "password"}
-                    value={editForm.password}
-                    onChange={(e) =>
-                      setEditForm((prev) => ({
-                        ...prev,
-                        password: e.target.value,
-                      }))
-                    }
-                    placeholder="Leave blank to keep current password"
-                    minLength={8}
-                    autoComplete="new-password"
-                  />
+      <section className="card">
+        <div className="flex flex-wrap items-end gap-2.5 p-5">
+          <FormField label="Search" type="search" className="min-w-[200px] flex-1" placeholder="Name, email or site" value={search} onChange={filter(setSearch)} />
+          <FormField label="Role" className="w-[140px]" value={role} onChange={filter(setRole)}>
+            <option value="">All roles</option>
+            <option value="ADMIN">HQ Admin</option>
+            <option value="HR">Site HR</option>
+          </FormField>
+          <FormField label="Status" className="w-[170px]" value={status} onChange={filter(setStatus)}>
+            <option value="">All</option>
+            <option value="ACTIVE">Active</option>
+            <option value="DISABLED">Disabled</option>
+            <option value="UNUSED">Not used in 30 days</option>
+          </FormField>
+        </div>
+        <div className="relative overflow-x-auto">
+          <table className="table-cards w-full min-w-[880px] text-sm">
+            <thead>
+              <tr className="table-head">
+                <th className="px-5 py-3">Name</th>
+                <th className="px-3 py-3">Role</th>
+                <th className="px-3 py-3">Company and site</th>
+                <th className="px-3 py-3">Last sign-in</th>
+                <th className="px-3 py-3">Status</th>
+                <th className="px-5 py-3"><span className="sr-only">Actions</span></th>
+              </tr>
+            </thead>
+            <tbody>
+              {listed.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE).map((admin) => (
+                <tr key={admin._id} className="table-row">
+                  <td className="px-5 py-2.5"><Person name={admin.name} detail={admin.email} /></td>
+                  <td className="whitespace-nowrap px-3 py-2.5">{ROLE_LABEL[admin.role]}</td>
+                  <td className="px-3 py-2.5 text-[13px]">
+                    {admin.role === "HR" ? <>{companyName(admin.assignedCompany)}<br />{admin.assignedSite || "—"}</> : "Head Office"}
+                  </td>
+                  <td data-label="Last sign-in" className="whitespace-nowrap px-3 py-2.5">{lastSignIn(admin.lastLoginAt)}</td>
+                  <td className="px-3 py-2.5"><Pill tone={admin.isActive ? "green" : "gray"}>{admin.isActive ? "Active" : "Disabled"}</Pill></td>
+                  <td className="px-5 py-2.5">
+                    <div className="flex items-center justify-end gap-1">
+                      <button type="button" className="btn-soft" aria-label={`Edit login of ${admin.name}`} onClick={() => open(admin)}>Edit</button>
+                      <ActionMenu
+                        label={`More for ${admin.name}`}
+                        items={[{ label: admin.isActive ? "Disable login" : "Enable login", icon: admin.isActive ? "x" : "check", danger: admin.isActive, disabled: busy, onClick: () => toggle(admin) }]}
+                      />
+                    </div>
+                  </td>
+                </tr>
+              ))}
+              {!listed.length && !error && (
+                <tr>
+                  <td colSpan={6} className="px-5 py-10 text-center text-ink-500 dark:text-ink-300">{loading ? "Loading..." : admins.length ? "No logins match." : "No logins yet."}</td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+        <Pager page={page} limit={PAGE_SIZE} total={listed.length} onChange={setPage} />
+      </section>
 
-                  <button
-                    type="button"
-                    onClick={() => setShowEditPassword((prev) => !prev)}
-                    className="absolute inset-y-0 right-3 text-xs font-medium text-brand-600 dark:text-brand-400"
-                  >
-                    {showEditPassword ? "Hide" : "Show"}
-                  </button>
-                </div>
-                <p className="mt-1 text-xs text-ink-500 dark:text-ink-400">
-                  Enter at least 8 characters to reset the password. This signs
-                  them out everywhere.
-                </p>
-              </div>
-
-              <Notice>{editError}</Notice>
-
-              <Notice type="success">{editSuccess}</Notice>
-
-              <div className="flex justify-end gap-3 pt-2">
-                <button
-                  type="button"
-                  onClick={closeEditModal}
-                  disabled={editSubmitting}
-                  className="btn-outline"
-                >
-                  Cancel
-                </button>
-
-                <button
-                  type="submit"
-                  disabled={editSubmitting}
-                  className="btn-primary"
-                >
-                  {editSubmitting ? "Saving..." : "Save Changes"}
-                </button>
-              </div>
-            </form>
-        </Modal>
+      {dialog && (
+        <AccountDialog
+          account={dialog}
+          sites={sites}
+          canAddHQ={user.role === ROLES.SUPER_ADMIN}
+          onClose={() => setDialog(null)}
+          onDone={async (text) => {
+            await refresh();
+            setDialog(null);
+            setMessage({ type: "success", text });
+          }}
+        />
       )}
     </div>
   );

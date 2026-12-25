@@ -25,7 +25,7 @@ const bank = (items, month) => {
 };
 
 const pf = (items) => {
-  const { pfWageCeiling, pfRate, epsRate } = PAYROLL_RULES;
+  const { pfRate, epsRate } = PAYROLL_RULES;
   const covered = items.filter(({ slip }) => slip.pf > 0);
   return {
     columns: [
@@ -33,7 +33,8 @@ const pf = (items) => {
       "Employer PF share", "Days not paid",
     ],
     rows: covered.map(({ slip, account }) => {
-      const wages = Math.min(slip.basic, pfWageCeiling);
+      // Payslips made before the PF wages were kept all used the old limit.
+      const wages = slip.pfWages ?? Math.min(slip.basic, 15000);
       const pension = Math.round(wages * epsRate);
       return [
         ...person(slip), account?.uan || "", slip.grossEarnings, wages, slip.pf, pension,

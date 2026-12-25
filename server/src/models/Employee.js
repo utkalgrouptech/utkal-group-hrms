@@ -118,6 +118,18 @@ const uploadedDocumentSchema = new Schema(
   }
 );
 
+// Every document HQ rejected, kept after the document itself is replaced
+const documentRejectionSchema = new Schema(
+  {
+    documentId: Schema.Types.ObjectId,
+    documentName: String,
+    remarks: String,
+    at: { type: Date, default: Date.now },
+    by: { type: Schema.Types.ObjectId, ref: "Admin", default: null },
+  },
+  { _id: false }
+);
+
 // Joining document checklist (Page 1)
 const joiningChecklistSchema = new Schema(
   {
@@ -312,6 +324,7 @@ const employeeSchema = new Schema(
     // Joining documents
     joiningChecklist: joiningChecklistSchema,
     uploadedDocuments: [uploadedDocumentSchema],
+    documentRejections: [documentRejectionSchema],
 
     // Terms and policy acceptance (Pages 6-10)
 policyAcceptance: {
@@ -456,6 +469,12 @@ policyAcceptance: {
       ref: "Admin",
     },
 
+    // The last time Site HR sent the form to HQ
+    submittedAt: {
+      type: Date,
+      default: null,
+    },
+
     verifiedBy: {
       type: Schema.Types.ObjectId,
       ref: "Admin",
@@ -586,6 +605,10 @@ joiningKitGenerationError: {
     timestamps: true,
   }
 );
+
+employeeSchema.pre("save", function setSubmittedAt() {
+  if (this.isModified("status") && this.status === "SUBMITTED") this.submittedAt = new Date();
+});
 
 const Employee = mongoose.model("Employee", employeeSchema);
 

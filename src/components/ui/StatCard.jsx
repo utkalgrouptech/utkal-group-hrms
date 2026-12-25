@@ -1,55 +1,51 @@
+import { useNavigate } from "react-router-dom";
+import Sparkline from "../charts/Sparkline";
 import Icon from "./Icon";
 
-const ACCENTS = {
-  blue: { tab: "bg-royal dark:bg-brand-400", icon: "bg-brand-gradient" },
-  orange: { tab: "bg-accent-orange", icon: "bg-accent-orange" },
-  green: { tab: "bg-accent-green", icon: "bg-accent-green" },
-  red: { tab: "bg-red-600", icon: "bg-red-600" },
+const TONES = {
+  good: "text-[#1F6B1C] dark:text-green-300",
+  bad: "text-[#A81F1E] dark:text-red-300",
+  warn: "text-[#9A4300] dark:text-amber-300",
 };
 
-// `onClick` turns the card into a button.
-export default function StatCard({
-  label,
-  value,
-  icon,
-  description,
-  accent = "blue",
-  onClick,
-}) {
-  const colors = ACCENTS[accent] || ACCENTS.blue;
-  const Tag = onClick ? "button" : "div";
+/**
+ * One number with a line that explains it.
+ * @param note   the small line under the number
+ * @param tone   "good", "bad" or "warn" colours that line
+ * @param spark  last few values, drawn as a small line
+ * @param to     makes the card a link to that page
+ */
+export default function StatCard({ label, value, note, tone, spark, icon, to }) {
+  const navigate = useNavigate();
+  const Tag = to ? "button" : "div";
+  const hasLine = spark?.filter((item) => item !== null && item !== undefined).length > 1;
 
   return (
     <Tag
-      {...(onClick ? { type: "button", onClick } : {})}
-      className={`card relative block w-full overflow-hidden p-5 text-left ${
-        onClick
+      {...(to ? { type: "button", onClick: () => navigate(to) } : {})}
+      className={`card flex w-full min-w-0 items-center justify-between gap-3 px-4 py-4 text-left ${
+        to
           ? "transition duration-200 hover:-translate-y-0.5 hover:shadow-lift focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500"
           : ""
       }`}
     >
-      {/* Coloured tab hanging from the top edge, as on the leadership page */}
-      <span aria-hidden="true" className={`absolute left-5 top-0 h-1.5 w-9 ${colors.tab}`} />
-
-      <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0">
-          <p className="text-sm font-medium text-ink-600 dark:text-ink-300">{label}</p>
-          <p className="mt-2 font-display text-3xl font-bold tabular-nums text-brand-700 dark:text-white">
-            {value ?? "—"}
-          </p>
-        </div>
-
-        {icon && (
-          <span
-            className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-white ${colors.icon}`}
-          >
+      <span className="block min-w-0">
+        <span className="block text-[13px] font-medium text-ink-600 dark:text-ink-300">{label}</span>
+        <span className="mt-0.5 block font-display text-[26px] font-bold leading-tight text-brand-700 dark:text-white">
+          {value ?? "—"}
+        </span>
+        {note && (
+          <span className={`mt-1 block text-xs font-medium ${TONES[tone] || "text-ink-500 dark:text-ink-300"}`}>{note}</span>
+        )}
+      </span>
+      {hasLine ? (
+        <span className="hidden sm:block"><Sparkline values={spark} /></span>
+      ) : (
+        icon && (
+          <span className="hidden h-10 w-10 shrink-0 items-center justify-center rounded-[10px] bg-brand-50 sm:flex text-brand-700 dark:bg-ink-800 dark:text-brand-300">
             <Icon name={icon} size={20} />
           </span>
-        )}
-      </div>
-
-      {description && (
-        <p className="mt-2 text-xs text-ink-500 dark:text-ink-300">{description}</p>
+        )
       )}
     </Tag>
   );

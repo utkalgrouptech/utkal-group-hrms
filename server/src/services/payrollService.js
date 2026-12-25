@@ -1,4 +1,4 @@
-import { PAYROLL_RULES } from "../config/payrollRules.js";
+import { PAYROLL_RULES, pfWagesFor } from "../config/payrollRules.js";
 
 const sum = (...values) => values.reduce((total, value) => total + value, 0);
 
@@ -16,11 +16,13 @@ export const withTotals = (slip) => {
  * offs and approved paid leave count in full and half days as half. Absent,
  * unpaid-leave and unmarked days are not paid.
  *
+ * @param month       YYYY-MM, because the PF limit depends on it
  * @param salary      salary structure
  * @param records     attendance for the month: [{ attendanceDate, status }]
  * @param paidLeaves  approved leave, excluding UNPAID: [{ startDate, endDate }]
  */
 export const calculatePay = ({
+  month,
   salary,
   records,
   paidLeaves,
@@ -50,9 +52,8 @@ export const calculatePay = ({
   const earnedGross = basic + hra + otherAllowances;
   const monthlyGross = sum(salary.basic, salary.hra || 0, salary.otherAllowances || 0);
 
-  const pf = salary.pfEnabled
-    ? Math.round(Math.min(basic, rules.pfWageCeiling) * rules.pfRate)
-    : 0;
+  const pfWages = salary.pfEnabled ? pfWagesFor(basic, month, rules) : 0;
+  const pf = Math.round(pfWages * rules.pfRate);
   const esi =
     salary.esiEnabled && monthlyGross <= rules.esiGrossLimit
       ? Math.ceil(earnedGross * rules.esiRate)
@@ -78,6 +79,7 @@ export const calculatePay = ({
     hra,
     otherAllowances,
     bonus,
+    pfWages,
     pf,
     esi,
     professionalTax,

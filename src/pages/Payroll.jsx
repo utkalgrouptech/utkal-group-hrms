@@ -1,19 +1,32 @@
 import { useState } from "react";
-import PageHeader from "../components/ui/PageHeader";
 import api from "../api/axios";
-import { useAuth, ROLES } from "../context/AuthContext";
-import useApi from "../hooks/useApi";
-import Badge from "../components/ui/Badge";
-import CompanySelect from "../components/ui/CompanySelect";
-import Modal from "../components/ui/Modal";
-import Notice from "../components/ui/Notice";
-import Tabs from "../components/ui/Tabs";
-import Icon from "../components/ui/Icon";
+import ChartCard from "../components/charts/ChartCard";
+import ColumnChart from "../components/charts/ColumnChart";
+import RankedBars from "../components/charts/RankedBars";
+import { shortRupees } from "../components/charts/chartTheme";
 import PayAccounts from "../components/PayAccounts";
 import PayrollExport from "../components/PayrollExport";
+import PayrollSteps from "../components/PayrollSteps";
+import CompanySelect from "../components/ui/CompanySelect";
+import FormField from "../components/ui/FormField";
+import Icon from "../components/ui/Icon";
+import Modal from "../components/ui/Modal";
+import Notice from "../components/ui/Notice";
+import PageHeader from "../components/ui/PageHeader";
+import Pager from "../components/ui/Pager";
+import Panel from "../components/ui/Panel";
+import Person from "../components/ui/Person";
+import Pill from "../components/ui/Pill";
+import StatCard from "../components/ui/StatCard";
+import Tabs from "../components/ui/Tabs";
+import { ROLES, useAuth } from "../context/AuthContext";
 import { companyName } from "../data/companies";
+import useApi from "../hooks/useApi";
 import { downloadFile } from "../utils/download";
-import { currentMonth, errorMessage, inr, titleCase } from "../utils/format";
+import { currentMonth, errorMessage, fullMonth, inr, plural, shortMonth, topRows } from "../utils/format";
+
+const PAGE_SIZE = 20;
+const STATUSES = { DRAFT: ["Draft", "orange"], FINALIZED: ["Finalized", "blue"], PAID: ["Paid", "green"] };
 
 const SALARY_FIELDS = [
   ["basic", "Basic (₹ per month)"],
@@ -25,54 +38,51 @@ const SALARY_FIELDS = [
 const query = (values) =>
   new URLSearchParams(Object.entries(values).filter(([, value]) => value)).toString();
 
-function EmployeeCell({ row }) {
-  return (
-    <td className="p-4">
-      <p className="font-medium text-ink-800 dark:text-ink-100">{row.employeeName}</p>
-      <p className="text-xs text-ink-400">
-        {row.employeeId} · {companyName(row.company)} · {row.clientSite}
-      </p>
-    </td>
+const signed = (value) => `${value < 0 ? "−" : "+"}${inr(Math.abs(value))}`;
+
+// Worth a second look: the net pay moved by a tenth or more, and by over ₹1,000
+const changedALot = (slip, change) =>
+  Math.abs(change) >= 1000 && Math.abs(change) >= Math.abs(slip.netPay - change) * 0.1;
+
+const matches = (row, search) =>
+  [row.employeeName, row.employeeId, row.clientSite, companyName(row.company)].some((text) =>
+    String(text || "").toLowerCase().includes(search.trim().toLowerCase())
   );
-}
 
 export default function Payroll() {
   const { user } = useAuth();
   const isHQ = user.role !== ROLES.HR;
   const [tab, setTab] = useState("payslips");
   const [company, setCompany] = useState("");
+  const [month, setMonth] = useState(currentMonth());
 
   return (
-    <div className="space-y-6">
-      <PageHeader
-        title="Payroll"
-        subtitle={
-          isHQ
-            ? "Prepare monthly payslips and set employee salaries."
-            : "Finalized payslips for your site."
-        }
-      >
+    <div className="space-y-5">
+      <PageHeader title="Payroll" subtitle={isHQ ? "Make, check and pay the salaries of a month." : "Finalized payslips for your site."}>
         {isHQ && (
-          <>
-            <Tabs
-              value={tab}
-              onChange={setTab}
-              tabs={[["payslips", "Payslips"], ["salaries", "Salary setup"], ["accounts", "Bank, PF and ESI"]]}
-            />
-            <CompanySelect value={company} onChange={setCompany} />
-          </>
+          <Tabs
+            value={tab}
+            onChange={setTab}
+            tabs={[["payslips", "Payslips"], ["salaries", "Salary setup"], ["accounts", "Bank, PF and ESI"]]}
+          />
+        )}
+        {isHQ && <CompanySelect value={company} onChange={setCompany} />}
+        {tab === "payslips" && (
+          <FormField label="Month" type="month" max={currentMonth()} value={month} onChange={(event) => event.target.value && setMonth(event.target.value)} />
         )}
       </PageHeader>
-      {tab === "payslips" && <Payslips company={company} isHQ={isHQ} />}
-      {tab === "salaries" && <Salaries company={company} />}
-      {tab === "accounts" && <PayAccounts company={company} />}
+      {tab === "payslips" && <Payslips key={`${month} ${company}`} month={month} company={company} isHQ={isHQ} />}
+      {tab === "salaries" && <Salaries key={company} company={company} />}
+      {tab === "accounts" && <PayAccounts key={company} company={company} />}
     </div>
   );
 }
 
-function Payslips({ company, isHQ }) {
-  const [month, setMonth] = useState(currentMonth());
-  const { data, error, loading, reload } = useApi(month ? `/payroll?${query({ month, company })}` : null);
+function Payslips({ month, company, isHQ }) {
+  const { data, error, loading, reload } = useApi(`/payroll?${query({ month, company })}`);
+  const { data: insights, error: insightsError, reload: reloadInsights } = useApi(
+    isHQ ? `/insights/payroll?${query({ month, company })}` : null
+  );
   const payslips = data?.payslips || [];
   // Salaries in a final settlement are paid from Exits & Settlement.
   const idsWith = (status) => payslips.filter((p) => p.status === status && !p.exit).map((p) => p._id);
@@ -80,12 +90,17 @@ function Payslips({ company, isHQ }) {
   const finalized = idsWith("FINALIZED");
   const incomplete = payslips.filter((p) => p.status === "DRAFT" && p.unmarkedDays > 0).length;
 
-  const [editing, setEditing] = useState(null);
+  const [show, setShow] = useState("ALL");
+  const [search, setSearch] = useState("");
+  const [page, setPage] = useState(1);
+  const [opened, setOpened] = useState(null); // the payslip on screen, with what is typed
   const [confirming, setConfirming] = useState(null); // { ids, status, title, text }
   const [busy, setBusy] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [actionError, setActionError] = useState("");
   const [result, setResult] = useState(null);
+
+  const refresh = () => Promise.all([reload(), reloadInsights()]);
 
   const run = async (request, done = () => {}) => {
     try {
@@ -95,7 +110,7 @@ function Payslips({ company, isHQ }) {
       const response = await request();
       if (response) setResult(response.data);
       done();
-      if (response) await reload();
+      if (response) await refresh();
     } catch (err) {
       setActionError(errorMessage(err, err.response ? "Could not save. Please try again." : err.message));
     } finally {
@@ -108,55 +123,42 @@ function Payslips({ company, isHQ }) {
     setConfirming({ ids, status, title, text });
   };
 
-  const saveEdit = (e) => {
-    e.preventDefault();
+  const saveEdit = (event) => {
+    event.preventDefault();
     run(
       () =>
-        api.patch(`/payroll/${editing._id}`, {
-          bonus: Number(editing.bonus),
-          otherDeductions: Number(editing.otherDeductions),
-          remarks: editing.remarks,
+        api.patch(`/payroll/${opened._id}`, {
+          bonus: Number(opened.bonus),
+          otherDeductions: Number(opened.otherDeductions),
+          remarks: opened.remarks,
         }),
-      () => setEditing(null)
+      () => setOpened(null)
     );
   };
 
+  const generate = () => run(() => api.post("/payroll/generate", { month, company }));
+  const changeOf = (slip) => insights?.changes[slip._id];
+  const large = payslips.filter((slip) => changeOf(slip) !== undefined && changedALot(slip, changeOf(slip)));
+  const shown = payslips.filter(
+    (slip) => matches(slip, search) && (show === "ALL" || (show === "CHANGED" ? large.includes(slip) : slip.status === show))
+  );
+
+  const total = (key) => payslips.reduce((sum, slip) => sum + (slip[key] || 0), 0);
+  const unpaid = total("unpaidLeaveDays") + total("absentDays") + total("unmarkedDays") + total("halfDays") / 2;
+  const months = insights?.months || [];
+  const before = months.at(-2)?.net;
+  const difference = total("netPay") - (before || 0);
+  const money = (insights?.money || []).filter((row) => row.value > 0);
+  const companies = topRows(
+    (insights?.companies || []).map((row) => ({ key: row.name, name: companyName(row.name), value: row.value })),
+    6,
+    "other companies"
+  );
+  const waiting = loading && !data;
+
   return (
     <>
-      <div className="card flex flex-wrap items-center justify-between gap-4 p-5">
-        <div className="flex flex-wrap items-end gap-6">
-          <div>
-            <label className="label" htmlFor="payroll-month">Month</label>
-            <input id="payroll-month" type="month" className="input" max={currentMonth()} value={month} onChange={(e) => setMonth(e.target.value)} />
-          </div>
-          <div>
-            <p className="text-xs text-ink-500 dark:text-ink-400">Total net pay</p>
-            <p className="mt-1 font-display text-2xl font-bold text-brand-700 dark:text-white">{inr(data?.totalNetPay)}</p>
-          </div>
-        </div>
-        {isHQ && (
-          <div className="flex flex-wrap gap-2">
-            <button className="btn-outline" disabled={!month} onClick={() => setExporting(true)}>
-              <Icon name="download" size={16} /> Download sheets
-            </button>
-            <button className="btn-outline" disabled={busy || !month} onClick={() => run(() => api.post("/payroll/generate", { month, company }))}>
-              {busy ? "Working..." : payslips.length ? "Recalculate drafts" : "Generate payslips"}
-            </button>
-            {drafts.length > 0 && (
-              <button className="btn-primary" disabled={busy} onClick={() => confirm(drafts, "FINALIZED", `Finalize ${drafts.length} payslip(s)?`, "Amounts are locked and Site HR can see them. You can reopen a payslip until it is marked as paid.")}>
-                Finalize {drafts.length}
-              </button>
-            )}
-            {finalized.length > 0 && (
-              <button className="btn-primary" disabled={busy} onClick={() => confirm(finalized, "PAID", `Mark ${finalized.length} payslip(s) as paid?`, "This only records that salaries were paid. It does not send any money, and it cannot be undone.")}>
-                Mark {finalized.length} paid
-              </button>
-            )}
-          </div>
-        )}
-      </div>
-
-      <Notice>{error || (!editing && !confirming && actionError)}</Notice>
+      <Notice>{error || insightsError || (!opened && !confirming && actionError)}</Notice>
       <Notice type="success">{result?.message}</Notice>
       {result?.missingSalary?.length > 0 && (
         <Notice type="warning">
@@ -164,94 +166,203 @@ function Payslips({ company, isHQ }) {
         </Notice>
       )}
 
-      <div className="card overflow-x-auto">
-        <table className="w-full min-w-[900px] text-sm">
-          <thead>
-            <tr className="table-head">
-              {["Employee", "Paid days", "Earnings", "Deductions", "Net pay", "Status"].map((h) => (
-                <th key={h} className="p-4 font-medium">{h}</th>
-              ))}
-              <th className="p-4 text-right font-medium">Actions</th>
-            </tr>
-          </thead>
-          <tbody>
-            {payslips.map((slip) => (
-              <tr key={slip._id} className="table-row">
-                <EmployeeCell row={slip} />
-                <td className="p-4">
-                  {slip.paidDays} / {slip.daysInMonth}
-                  {slip.unmarkedDays > 0 && (
-                    <p className="text-xs text-amber-700 dark:text-amber-300">{slip.unmarkedDays} not marked</p>
-                  )}
-                </td>
-                <td className="p-4">{inr(slip.grossEarnings)}</td>
-                <td className="p-4">{inr(slip.totalDeductions)}</td>
-                <td className={`p-4 font-semibold ${slip.netPay < 0 ? "text-red-600" : "text-ink-900 dark:text-white"}`}>{inr(slip.netPay)}</td>
-                <td className="p-4">
-                  <Badge status={titleCase(slip.status)} />
-                  {slip.exit && <p className="mt-1 text-xs text-ink-400">Final settlement</p>}
-                </td>
-                <td className="p-4">
-                  <div className="flex justify-end gap-2">
-                    {isHQ && slip.status === "DRAFT" && (
-                      <button className="btn-ghost !px-2 !py-1 text-xs" onClick={() => { setActionError(""); setEditing({ ...slip }); }}>Adjust</button>
-                    )}
-                    {isHQ && slip.status === "FINALIZED" && !slip.exit && (
-                      <button className="btn-ghost !px-2 !py-1 text-xs" onClick={() => confirm([slip._id], "DRAFT", "Reopen this payslip?", "It goes back to draft so it can be changed.")}>Reopen</button>
-                    )}
-                    <button
-                      className="btn-ghost !px-2 !py-1 text-xs !text-brand-700 dark:!text-brand-400"
-                      disabled={busy}
-                      onClick={() => run(() => downloadFile(`/payroll/${slip._id}/pdf`, `Payslip-${slip.employeeId}-${slip.month}.pdf`))}
-                    >
-                      PDF
-                    </button>
-                  </div>
-                </td>
-              </tr>
-            ))}
-            {payslips.length === 0 && !error && (
-              <tr>
-                <td colSpan={7} className="p-8 text-center text-ink-400">
-                  {loading ? "Loading..." : isHQ ? "No payslips for this month yet." : "No finalized payslips for this month."}
-                </td>
-              </tr>
-            )}
-          </tbody>
-        </table>
-      </div>
-
-      {exporting && (
-        <PayrollExport month={month} company={company} onClose={() => setExporting(false)} />
+      {isHQ && data && insights && (
+        <PayrollSteps payslips={payslips} insights={insights}>
+          {payslips.length > 0 && drafts.length + finalized.length > 0 && (
+            <button type="button" className="btn-ghost" disabled={busy} onClick={generate}>
+              {busy ? "Working..." : "Recalculate drafts"}
+            </button>
+          )}
+          {payslips.length === 0 && (
+            <button type="button" className="btn-primary" disabled={busy} onClick={generate}>
+              {busy ? "Working..." : "Generate payslips"}
+            </button>
+          )}
+          {drafts.length > 0 && (
+            <button type="button" className="btn-primary" disabled={busy} onClick={() => confirm(drafts, "FINALIZED", `Finalize ${plural(drafts.length, "payslip")}?`, "Amounts are locked and Site HR can see them. You can reopen a payslip until it is marked as paid.")}>
+              Finalize {drafts.length}
+            </button>
+          )}
+          {finalized.length > 0 && (
+            <button type="button" className={drafts.length ? "btn-soft" : "btn-primary"} disabled={busy} onClick={() => confirm(finalized, "PAID", `Mark ${plural(finalized.length, "payslip")} as paid?`, "This only records that salaries were paid. It does not send any money, and it cannot be undone.")}>
+              Mark {finalized.length} paid
+            </button>
+          )}
+        </PayrollSteps>
       )}
 
-      <Modal
-        open={!!editing}
-        onClose={() => setEditing(null)}
-        title={`Adjust payslip — ${editing?.employeeName || ""}`}
-        footer={
-          <>
-            <button className="btn-outline" onClick={() => setEditing(null)}>Cancel</button>
-            <button className="btn-primary" type="submit" form="payslip-form" disabled={busy}>Save</button>
-          </>
+      <div className="grid grid-cols-2 gap-4 xl:grid-cols-4">
+        <StatCard
+          label="Net pay"
+          value={data && shortRupees(total("netPay"))}
+          note={before && payslips.length ? (difference ? `${difference > 0 ? "Up" : "Down"} ${inr(Math.abs(difference))}` : "Same as last month") : fullMonth(month)}
+          spark={payslips.length ? months.map((row) => row.net).filter(Boolean) : undefined}
+          icon="wallet"
+        />
+        <StatCard label="Earnings" value={data && shortRupees(total("grossEarnings"))} note="Before deductions" spark={payslips.length ? months.map((row) => row.gross).filter(Boolean) : undefined} icon="trend" />
+        <StatCard
+          label="Employees with payslip"
+          value={data && payslips.length}
+          note={insights ? (insights.withoutSalary ? `${insights.withoutSalary} ${insights.withoutSalary === 1 ? "has" : "have"} no salary set` : `Of ${insights.expected}`) : fullMonth(month)}
+          tone={insights?.withoutSalary ? "warn" : undefined}
+          icon="users"
+        />
+        <StatCard label="Unpaid days" value={data && unpaid} note="Absent, unpaid or not marked" tone={unpaid ? "bad" : undefined} icon="alert" />
+      </div>
+
+      {isHQ && (
+        <div className="grid grid-cols-1 gap-4 xl:grid-cols-3">
+          <ChartCard
+            title="Net pay by month"
+            subtitle="All payslips of the month"
+            columns={["Month", "Net pay"]}
+            rows={months.some((row) => row.net) ? months.map((row) => [fullMonth(row.month), inr(row.net)]) : []}
+            empty={insights ? "Payslips appear here once they are made." : "Loading..."}
+          >
+            <ColumnChart data={months} series={[["net", "Net pay"]]} labels formatX={shortMonth} formatTip={fullMonth} formatY={shortRupees} />
+          </ChartCard>
+          <ChartCard
+            title="Where the money goes"
+            subtitle={`${fullMonth(month)}. Orange is deducted.`}
+            columns={["Part", "Amount"]}
+            rows={money.map((row) => [row.name, inr(row.value)])}
+            empty={insights ? "Nothing yet for this month." : "Loading..."}
+          >
+            <RankedBars rows={money.map((row) => ({ ...row, alert: row.deducted }))} format={shortRupees} />
+          </ChartCard>
+          <ChartCard
+            title="Cost by company"
+            subtitle={`Net pay, ${fullMonth(month)}`}
+            columns={["Company", "Net pay"]}
+            rows={(insights?.companies || []).map((row) => [companyName(row.name), inr(row.value)])}
+            empty={insights ? "Nothing yet for this month." : "Loading..."}
+          >
+            <RankedBars rows={companies} format={shortRupees} />
+          </ChartCard>
+        </div>
+      )}
+
+      <Panel
+        flush
+        title={`Payslips, ${fullMonth(month)}`}
+        subtitle={isHQ && large.length ? `${plural(large.length, "payslip")} changed a lot from last month. Please check ${large.length === 1 ? "it" : "them"}.` : plural(shown.length, "payslip")}
+        action={
+          <div className="flex w-full flex-wrap items-end gap-2.5 sm:w-auto">
+            <FormField label="Search" type="search" className="min-w-0 flex-1 sm:w-48" placeholder="Name, ID or site" value={search} onChange={(event) => { setSearch(event.target.value); setPage(1); }} />
+            {isHQ && (
+              <FormField label="Show" className="w-[150px]" value={show} onChange={(event) => { setShow(event.target.value); setPage(1); }}>
+                <option value="ALL">All</option>
+                <option value="CHANGED">Changed a lot</option>
+                <option value="DRAFT">Drafts</option>
+                <option value="FINALIZED">Finalized</option>
+                <option value="PAID">Paid</option>
+              </FormField>
+            )}
+            {isHQ && (
+              <button type="button" className="btn-outline" onClick={() => setExporting(true)}>
+                <Icon name="download" size={16} /> Bank and PF sheets
+              </button>
+            )}
+          </div>
         }
       >
-        {editing && (
-          <form id="payslip-form" onSubmit={saveEdit} className="space-y-4">
-            {[["bonus", "Bonus / overtime (₹)"], ["otherDeductions", "Other deductions: advance, penalty, PPE (₹)"]].map(([key, label]) => (
-              <div key={key}>
-                <label className="label" htmlFor={`slip-${key}`}>{label}</label>
-                <input id={`slip-${key}`} type="number" min="0" step="1" required className="input" value={editing[key]} onChange={(e) => setEditing({ ...editing, [key]: e.target.value })} />
-              </div>
-            ))}
-            <div>
-              <label className="label" htmlFor="slip-remarks">Remarks (shown on the payslip)</label>
-              <input id="slip-remarks" className="input" maxLength={500} value={editing.remarks} onChange={(e) => setEditing({ ...editing, remarks: e.target.value })} />
-            </div>
-            <Notice>{actionError}</Notice>
-          </form>
-        )}
-      </Modal>
+        <div className="relative overflow-x-auto">
+          <table className="table-cards w-full min-w-[860px] text-sm">
+            <thead>
+              <tr className="table-head">
+                <th className="px-5 py-3">Employee</th>
+                <th className="px-3 py-3">Paid days</th>
+                <th className="px-3 py-3 text-right">Earnings</th>
+                <th className="px-3 py-3 text-right">Deductions</th>
+                <th className="px-3 py-3 text-right">Net pay</th>
+                {isHQ && <th className="px-3 py-3 text-right">From {insights ? shortMonth(insights.previousMonth) : "last month"}</th>}
+                <th className="px-3 py-3">Status</th>
+                <th className="px-5 py-3"><span className="sr-only">Actions</span></th>
+              </tr>
+            </thead>
+            <tbody>
+              {shown.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE).map((slip) => {
+                const change = changeOf(slip);
+                const [label, tone] = STATUSES[slip.status];
+                return (
+                  <tr key={slip._id} className="table-row tabular-nums">
+                    <td className="px-5 py-2.5">
+                      <Person name={slip.employeeName} detail={isHQ ? `${slip.employeeId} · ${slip.clientSite}` : slip.employeeId} />
+                    </td>
+                    <td data-label="Paid days" className="whitespace-nowrap px-3 py-2.5">
+                      {slip.paidDays} of {slip.daysInMonth}
+                      {slip.unmarkedDays > 0 && <p className="text-xs text-[#9A4300] dark:text-amber-300">{slip.unmarkedDays} not marked</p>}
+                    </td>
+                    <td data-label="Earnings" className="px-3 py-2.5 text-right">{inr(slip.grossEarnings)}</td>
+                    <td data-label="Deductions" className="px-3 py-2.5 text-right">{inr(slip.totalDeductions)}</td>
+                    <td data-label="Net pay" className={`px-3 py-2.5 text-right font-semibold ${slip.netPay < 0 ? "text-red-700 dark:text-red-300" : "text-ink-900 dark:text-white"}`}>{inr(slip.netPay)}</td>
+                    {isHQ && (
+                      <td data-label="Change" className="px-3 py-2.5 text-right">
+                        {change === undefined ? (
+                          <span className="text-xs text-ink-500 dark:text-ink-300">New</span>
+                        ) : change === 0 ? (
+                          <span className="text-xs text-ink-500 dark:text-ink-300">Same</span>
+                        ) : (
+                          <Pill tone={changedALot(slip, change) ? "orange" : "gray"}>{signed(change)}</Pill>
+                        )}
+                      </td>
+                    )}
+                    <td className="px-3 py-2.5">
+                      <Pill tone={tone}>{label}</Pill>
+                      {slip.exit && <p className="mt-0.5 text-xs text-ink-500 dark:text-ink-300">Final settlement</p>}
+                    </td>
+                    <td className="px-5 py-2.5 text-right">
+                      <button type="button" className="btn-soft" aria-label={`Open payslip of ${slip.employeeName}`} onClick={() => { setActionError(""); setOpened({ ...slip }); }}>
+                        Open
+                      </button>
+                    </td>
+                  </tr>
+                );
+              })}
+              {shown.length === 0 && !error && (
+                <tr>
+                  <td colSpan={8} className="px-5 py-10 text-center text-ink-500 dark:text-ink-300">
+                    {waiting ? "Loading..." : payslips.length ? "No payslips match." : isHQ ? "No payslips for this month yet." : "No finalized payslips for this month."}
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+        <Pager page={page} limit={PAGE_SIZE} total={shown.length} onChange={setPage} />
+      </Panel>
+
+      {exporting && (
+        <PayrollExport
+          month={month}
+          company={company}
+          onClose={() => {
+            setExporting(false);
+            refresh(); // the Bank sheet step
+          }}
+        />
+      )}
+
+      {opened && (
+        <PayslipDialog
+          slip={opened}
+          canEdit={isHQ && opened.status === "DRAFT"}
+          busy={busy}
+          error={actionError}
+          onEdit={setOpened}
+          onSave={saveEdit}
+          onClose={() => setOpened(null)}
+          onReopen={
+            isHQ && opened.status === "FINALIZED" && !opened.exit
+              ? () => {
+                  setOpened(null);
+                  confirm([opened._id], "DRAFT", "Reopen this payslip?", "It goes back to draft so it can be changed.");
+                }
+              : null
+          }
+          onDownload={() => run(() => downloadFile(`/payroll/${opened._id}/pdf`, `Payslip-${opened.employeeId}-${opened.month}.pdf`))}
+        />
+      )}
 
       <Modal
         open={!!confirming}
@@ -259,8 +370,9 @@ function Payslips({ company, isHQ }) {
         title={confirming?.title}
         footer={
           <>
-            <button className="btn-outline" onClick={() => setConfirming(null)}>Cancel</button>
+            <button type="button" className="btn-outline" onClick={() => setConfirming(null)}>Cancel</button>
             <button
+              type="button"
               className="btn-primary"
               disabled={busy}
               onClick={() => run(() => api.post("/payroll/status", { ids: confirming.ids, status: confirming.status }), () => setConfirming(null))}
@@ -274,7 +386,7 @@ function Payslips({ company, isHQ }) {
         {confirming?.status === "FINALIZED" && incomplete > 0 && (
           <div className="mb-3">
             <Notice type="warning">
-              {incomplete} payslip(s) have days with no attendance marked. Those days are
+              {plural(incomplete, "payslip")} {incomplete === 1 ? "has" : "have"} days with no attendance marked. Those days are
               not paid. If attendance changed since, choose Recalculate drafts first.
             </Notice>
           </div>
@@ -285,12 +397,90 @@ function Payslips({ company, isHQ }) {
   );
 }
 
+function PayslipDialog({ slip, canEdit, busy, error, onEdit, onSave, onClose, onReopen, onDownload }) {
+  const parts = [
+    ["Earnings", "grossEarnings", [["basic", "Basic"], ["hra", "HRA"], ["otherAllowances", "Other allowances"], ["bonus", "Bonus / overtime"]]],
+    ["Deductions", "totalDeductions", [["pf", "PF"], ["esi", "ESI"], ["professionalTax", "Professional tax"], ["otherDeductions", "Other deductions"]]],
+  ];
+  // What is typed below is not in the totals until it is saved
+  const [saved] = useState(slip);
+  const days = [
+    ["Present", slip.presentDays], ["Half days", slip.halfDays], ["Day off", slip.weeklyOffs], ["Paid leave", slip.paidLeaveDays],
+    ["Unpaid leave", slip.unpaidLeaveDays], ["Absent", slip.absentDays], ["Not marked", slip.unmarkedDays],
+  ].filter(([, count]) => count > 0);
+
+  return (
+    <Modal
+      open
+      wide
+      onClose={onClose}
+      title={`Payslip, ${fullMonth(slip.month)}`}
+      subtitle={`${slip.employeeName} · ${slip.employeeId} · ${STATUSES[slip.status][0]}`}
+      footer={
+        <>
+          <button type="button" className="btn-outline" disabled={busy} onClick={onDownload}>
+            <Icon name="download" size={16} /> PDF
+          </button>
+          {onReopen && <button type="button" className="btn-outline" onClick={onReopen}>Reopen</button>}
+          {canEdit && <button type="submit" form="payslip-form" className="btn-primary" disabled={busy}>Save</button>}
+        </>
+      }
+    >
+      <div className="space-y-5 text-sm">
+        <div className="flex flex-wrap items-end justify-between gap-3 rounded-xl bg-brand-50 px-5 py-4 dark:bg-ink-800">
+          <div>
+            <p className="text-[13px] text-ink-600 dark:text-ink-300">Net pay</p>
+            <p className="font-display text-2xl font-bold text-brand-700 dark:text-white">{inr(saved.netPay)}</p>
+          </div>
+          <p className="text-ink-600 dark:text-ink-200">Paid for {slip.paidDays} of {slip.daysInMonth} days</p>
+        </div>
+        <div className="grid gap-5 sm:grid-cols-2">
+          {parts.map(([title, total, rows]) => (
+            <dl key={title} className="space-y-1.5">
+              <dt className="card-title !text-sm">{title}</dt>
+              {[...rows, [total, "Total"]].map(([key, label]) => (
+                <div key={key} className={`flex justify-between gap-3 ${key === total ? "border-t border-ink-100 pt-1.5 font-semibold text-ink-900 dark:border-ink-800 dark:text-white" : "text-ink-600 dark:text-ink-200"}`}>
+                  <span>{label}</span>
+                  <dd className="tabular-nums">{inr(saved[key])}</dd>
+                </div>
+              ))}
+            </dl>
+          ))}
+        </div>
+        <p className="text-[13px] text-ink-600 dark:text-ink-300">
+          {days.map(([label, count]) => `${label} ${count}`).join(" · ") || "No attendance in this month."}
+        </p>
+        {canEdit ? (
+          <form id="payslip-form" onSubmit={onSave} className="space-y-4 border-t border-ink-100 pt-5 dark:border-ink-800">
+            <div className="grid gap-3 sm:grid-cols-2">
+              <FormField label="Bonus / overtime (₹)" type="number" min="0" step="1" required value={slip.bonus} onChange={(event) => onEdit({ ...slip, bonus: event.target.value })} />
+              <FormField label="Other deductions (₹)" hint="Advance, penalty or PPE" type="number" min="0" step="1" required value={slip.otherDeductions} onChange={(event) => onEdit({ ...slip, otherDeductions: event.target.value })} />
+            </div>
+            <FormField label="Remarks (shown on the payslip)" maxLength={500} value={slip.remarks} onChange={(event) => onEdit({ ...slip, remarks: event.target.value })} />
+          </form>
+        ) : (
+          slip.remarks && <p className="text-ink-700 dark:text-ink-200">Remarks: {slip.remarks}</p>
+        )}
+        <Notice>{error}</Notice>
+      </div>
+    </Modal>
+  );
+}
+
 function Salaries({ company }) {
   const { data, error, loading, reload } = useApi(`/payroll/salaries?${query({ company })}`);
   const rows = data?.salaries || [];
+  const [search, setSearch] = useState("");
+  const [page, setPage] = useState(1);
   const [form, setForm] = useState(null);
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState("");
+
+  // People without a salary come first: they get no payslip
+  const shown = rows
+    .filter((row) => matches(row, search))
+    .sort((a, b) => Boolean(a.salary) - Boolean(b.salary));
+  const missing = rows.filter((row) => !row.salary).length;
 
   const open = (row) => {
     setFormError("");
@@ -305,8 +495,8 @@ function Salaries({ company }) {
     });
   };
 
-  const submit = async (e) => {
-    e.preventDefault();
+  const submit = async (event) => {
+    event.preventDefault();
     try {
       setSaving(true);
       setFormError("");
@@ -327,76 +517,85 @@ function Salaries({ company }) {
   return (
     <>
       <Notice>{error}</Notice>
-      <div className="card overflow-x-auto">
-        <table className="w-full min-w-[820px] text-sm">
-          <thead>
-            <tr className="table-head">
-              {["Employee", "Basic", "HRA", "Other allowances", "Monthly gross", "PF / ESI"].map((h) => (
-                <th key={h} className="p-4 font-medium">{h}</th>
-              ))}
-              <th className="p-4 text-right font-medium">Actions</th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((row) => {
-              const s = row.salary;
-              return (
-                <tr key={row.employee} className="table-row">
-                  <EmployeeCell row={row} />
-                  {s ? (
-                    <>
-                      <td className="p-4">{inr(s.basic)}</td>
-                      <td className="p-4">{inr(s.hra)}</td>
-                      <td className="p-4">{inr(s.otherAllowances)}</td>
-                      <td className="p-4 font-semibold text-ink-900 dark:text-white">{inr(s.basic + s.hra + s.otherAllowances)}</td>
-                      <td className="p-4">{[s.pfEnabled && "PF", s.esiEnabled && "ESI"].filter(Boolean).join(", ") || "—"}</td>
-                    </>
-                  ) : (
-                    <td colSpan={5} className="p-4 text-amber-700 dark:text-amber-300">Salary not set</td>
-                  )}
-                  <td className="p-4 text-right">
-                    <button className="btn-ghost !px-2 !py-1 text-xs" onClick={() => open(row)}>{s ? "Edit" : "Set salary"}</button>
-                  </td>
-                </tr>
-              );
-            })}
-            {rows.length === 0 && !error && (
-              <tr>
-                <td colSpan={7} className="p-8 text-center text-ink-400">{loading ? "Loading..." : "No approved employees yet."}</td>
+      <Panel
+        flush
+        title="Monthly salaries"
+        subtitle={data && (missing ? `${missing} of ${plural(rows.length, "person", "people")} ${missing === 1 ? "has" : "have"} no salary set` : `All ${rows.length} people have a salary`)}
+        action={<FormField label="Search" type="search" className="w-full sm:w-64" placeholder="Name, ID or site" value={search} onChange={(event) => { setSearch(event.target.value); setPage(1); }} />}
+      >
+        <div className="relative overflow-x-auto">
+          <table className="table-cards w-full min-w-[860px] text-sm">
+            <thead>
+              <tr className="table-head">
+                <th className="px-5 py-3">Employee</th>
+                <th className="px-3 py-3 text-right">Basic</th>
+                <th className="px-3 py-3 text-right">HRA</th>
+                <th className="px-3 py-3 text-right">Other allowances</th>
+                <th className="px-3 py-3 text-right">Monthly gross</th>
+                <th className="px-3 py-3">PF / ESI</th>
+                <th className="px-5 py-3"><span className="sr-only">Actions</span></th>
               </tr>
-            )}
-          </tbody>
-        </table>
-      </div>
+            </thead>
+            <tbody>
+              {shown.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE).map((row) => {
+                const s = row.salary;
+                return (
+                  <tr key={row.employee} className="table-row tabular-nums">
+                    <td className="px-5 py-2.5"><Person name={row.employeeName} detail={`${row.employeeId} · ${row.clientSite}`} /></td>
+                    {s ? (
+                      <>
+                        <td data-label="Basic" className="px-3 py-2.5 text-right">{inr(s.basic)}</td>
+                        <td data-label="HRA" className="px-3 py-2.5 text-right">{inr(s.hra)}</td>
+                        <td data-label="Other" className="px-3 py-2.5 text-right">{inr(s.otherAllowances)}</td>
+                        <td data-label="Gross" className="px-3 py-2.5 text-right font-semibold text-ink-900 dark:text-white">{inr(s.basic + s.hra + s.otherAllowances)}</td>
+                        <td data-label="Deducts" className="px-3 py-2.5">{[s.pfEnabled && "PF", s.esiEnabled && "ESI"].filter(Boolean).join(", ") || "—"}</td>
+                      </>
+                    ) : (
+                      <td colSpan={5} className="px-3 py-2.5"><Pill tone="orange">Salary not set</Pill></td>
+                    )}
+                    <td className="px-5 py-2.5 text-right">
+                      <button type="button" className="btn-soft" aria-label={`${s ? "Edit" : "Set"} salary of ${row.employeeName}`} onClick={() => open(row)}>{s ? "Edit" : "Set salary"}</button>
+                    </td>
+                  </tr>
+                );
+              })}
+              {shown.length === 0 && !error && (
+                <tr>
+                  <td colSpan={7} className="px-5 py-10 text-center text-ink-500 dark:text-ink-300">{loading ? "Loading..." : rows.length ? "Nobody matches." : "No approved employees yet."}</td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+        <Pager page={page} limit={PAGE_SIZE} total={shown.length} onChange={setPage} />
+      </Panel>
 
       <Modal
         open={!!form}
         onClose={() => setForm(null)}
-        title={`Salary — ${form?.row.employeeName || ""}`}
+        title="Monthly salary"
+        subtitle={form && `${form.row.employeeName} · ${form.row.employeeId}`}
         footer={
           <>
-            <button className="btn-outline" onClick={() => setForm(null)}>Cancel</button>
+            <button type="button" className="btn-outline" onClick={() => setForm(null)}>Cancel</button>
             <button className="btn-primary" type="submit" form="salary-form" disabled={saving}>Save salary</button>
           </>
         }
       >
         {form && (
           <form id="salary-form" onSubmit={submit} className="space-y-4">
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               {SALARY_FIELDS.map(([key, label]) => (
-                <div key={key}>
-                  <label className="label" htmlFor={`salary-${key}`}>{label}</label>
-                  <input id={`salary-${key}`} type="number" min={key === "basic" ? 1 : 0} step="1" required className="input" value={form[key]} onChange={(e) => setForm({ ...form, [key]: e.target.value })} />
-                </div>
+                <FormField key={key} label={label} type="number" min={key === "basic" ? 1 : 0} step="1" required value={form[key]} onChange={(event) => setForm({ ...form, [key]: event.target.value })} />
               ))}
             </div>
             {[["pfEnabled", "Deduct Provident Fund (PF)"], ["esiEnabled", "Deduct ESI"]].map(([key, label]) => (
-              <label key={key} className="flex items-center gap-2 text-sm text-ink-700 dark:text-ink-200">
-                <input type="checkbox" checked={form[key]} onChange={(e) => setForm({ ...form, [key]: e.target.checked })} />
+              <label key={key} className="flex min-h-10 items-center gap-2.5 text-sm text-ink-700 dark:text-ink-200">
+                <input type="checkbox" checked={form[key]} onChange={(event) => setForm({ ...form, [key]: event.target.checked })} />
                 {label}
               </label>
             ))}
-            <p className="text-xs text-ink-400">
+            <p className="text-xs text-ink-500 dark:text-ink-300">
               Payslips already finalized are not affected. Recalculate drafts to use the new salary.
             </p>
             <Notice>{formError}</Notice>

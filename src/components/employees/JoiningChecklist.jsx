@@ -23,13 +23,13 @@ const CHECKLIST = [
   ["leaveCriteria", "Leave Criteria"],
 ];
 
+export const CHECKLIST_SIZE = CHECKLIST.length;
+export const answeredCount = (answers) =>
+  CHECKLIST.filter(([key]) => typeof answers?.[key] === "boolean").length;
+
 // Page 1 of the joining kit, filled in by HQ while verifying an application.
 // `onAnswer(key, answer)` saves each answer as soon as it is chosen.
 export default function JoiningChecklist({ answers, onAnswer }) {
-  const answered = CHECKLIST.filter(
-    ([key]) => typeof answers?.[key] === "boolean"
-  ).length;
-
   return (
     <section className="overflow-hidden rounded-xl border border-ink-200 dark:border-ink-700">
       <div className="flex flex-wrap items-center justify-between gap-2 bg-brand-50 p-4 dark:bg-ink-800/60">
@@ -40,7 +40,7 @@ export default function JoiningChecklist({ answers, onAnswer }) {
           </p>
         </div>
         <span className="text-xs font-medium text-ink-600 dark:text-ink-300">
-          {answered} of {CHECKLIST.length} answered
+          {answeredCount(answers)} of {CHECKLIST_SIZE} answered
         </span>
       </div>
 

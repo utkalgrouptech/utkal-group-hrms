@@ -1,17 +1,26 @@
 import { useCallback, useEffect, useState } from "react";
 import api from "../api/axios";
-import { EXIT_TYPES } from "../components/employees/EmploymentChanges";
-import Badge from "../components/ui/Badge";
+import ChartCard from "../components/charts/ChartCard";
+import ColumnChart from "../components/charts/ColumnChart";
+import RankedBars from "../components/charts/RankedBars";
+import { EXIT_TYPES, RecordExit } from "../components/employees/EmploymentChanges";
 import CompanySelect from "../components/ui/CompanySelect";
+import EmployeeSelect from "../components/ui/EmployeeSelect";
 import FormField from "../components/ui/FormField";
 import Icon from "../components/ui/Icon";
 import Modal from "../components/ui/Modal";
 import Notice from "../components/ui/Notice";
 import PageHeader from "../components/ui/PageHeader";
+import Pager from "../components/ui/Pager";
+import Panel from "../components/ui/Panel";
+import Person from "../components/ui/Person";
+import Pill from "../components/ui/Pill";
+import StatCard from "../components/ui/StatCard";
 import useApi from "../hooks/useApi";
-import { companyName } from "../data/companies";
 import { downloadFile } from "../utils/download";
-import { errorMessage, formatDay, inr, todayStr } from "../utils/format";
+import { daysBetween, errorMessage, formatDay, fullMonth, inr, plural, shortDay, shortMonth, todayStr } from "../utils/format";
+
+const PAGE_SIZE = 20;
 
 const CLEARANCE = {
   assetsReturned: "Uniform, PPE and other assets returned",
@@ -33,105 +42,266 @@ const RECOVERIES = {
 };
 const AMOUNTS = Object.keys({ ...PAYMENTS, ...RECOVERIES });
 
-const statusLabel = (exit) =>
-  exit.status === "OPEN"
-    ? exit.lastWorkingDay >= todayStr()
-      ? "Leaving"
-      : "Settlement due"
-    : { SETTLED: "Settled", PAID: "Paid", CANCELLED: "Cancelled" }[exit.status];
+const CLEARANCE_SHORT = {
+  assetsReturned: "Items returned",
+  idCardReturned: "ID card returned",
+  siteHandover: "Site handed over",
+  duesChecked: "Dues checked",
+};
 
-const monthLabel = (month) =>
-  new Date(`${month}-01T00:00:00`).toLocaleDateString("en-IN", { month: "long", year: "numeric" });
+const STATUSES = {
+  OPEN: ["In progress", "orange"],
+  SETTLED: ["Ready to pay", "blue"],
+  PAID: ["Paid", "green"],
+  CANCELLED: ["Cancelled", "gray"],
+};
+
+// Where an exit in progress stands: [text, tone]
+const stateOf = (exit) => {
+  if (exit.status === "SETTLED") return exit.netAmount < 0 ? ["To recover", "orange"] : STATUSES.SETTLED;
+  const days = daysBetween(exit.lastWorkingDay, todayStr());
+  if (days < 0) return [`Leaves ${shortDay(exit.lastWorkingDay)}`, "blue"];
+  if (days === 0) return ["Leaving today", "blue"];
+  return days > 7 ? [`${days} days, overdue`, "orange"] : [`Left ${plural(days, "day")} ago`, "gray"];
+};
+const amountOf = (exit) => (exit.status === "OPEN" ? exit.estimate : exit.netAmount);
+const amountText = (amount) =>
+  amount === null || amount === undefined ? "Not ready" : amount < 0 ? `Recover ${inr(-amount)}` : inr(amount);
+
+const STAYS = [
+  ["Under 3 m", 3],
+  ["3 to 12 m", 12],
+  ["1 to 2 y", 24],
+  ["Over 2 y", Infinity],
+];
+const monthsStayed = ({ joinedOn, lastWorkingDay }) =>
+  (Number(lastWorkingDay.slice(0, 4)) - Number(joinedOn.slice(0, 4))) * 12 +
+  Number(lastWorkingDay.slice(5, 7)) - Number(joinedOn.slice(5, 7)) -
+  (lastWorkingDay.slice(8) < joinedOn.slice(8) ? 1 : 0);
 
 export default function Exits() {
-  const [status, setStatus] = useState("");
   const [company, setCompany] = useState("");
-  const query = new URLSearchParams(
-    Object.entries({ status, company }).filter(([, value]) => value)
-  ).toString();
-  const { data, error, loading, reload } = useApi(`/exits?${query}`);
-  const [openId, setOpenId] = useState("");
+  const [status, setStatus] = useState("");
+  const [search, setSearch] = useState("");
+  const [page, setPage] = useState(1);
+  const { data, error, loading, reload } = useApi(`/exits${company ? `?company=${company}` : ""}`);
+  const [opened, setOpened] = useState(null); // { id, paying }
+  const [choosing, setChoosing] = useState(null); // { id, employee }: who is leaving
+  const [leaver, setLeaver] = useState(null);
+  const [message, setMessage] = useState("");
   const exits = data?.exits || [];
 
+  const today = todayStr();
+  const year = today.slice(0, 4);
+  const current = exits
+    .filter((exit) => ["OPEN", "SETTLED"].includes(exit.status))
+    .sort((a, b) => a.lastWorkingDay.localeCompare(b.lastWorkingDay));
+  const overdue = current.filter((exit) => exit.status === "OPEN" && daysBetween(exit.lastWorkingDay, today) > 7).length;
+  const left = exits.filter(
+    (exit) => exit.status !== "CANCELLED" && exit.lastWorkingDay.startsWith(year) && exit.lastWorkingDay <= today
+  );
+  // Someone leaving today is still active
+  const team = (data?.activeEmployees || 0) + left.filter((exit) => exit.lastWorkingDay < today).length;
+  const toPay = current.map(amountOf).filter((amount) => amount > 0);
+  const waits = left
+    .filter((exit) => exit.settledAt)
+    .map((exit) => Math.max(0, daysBetween(exit.lastWorkingDay, new Date(exit.settledAt).toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" }))));
+
+  const months = Array.from({ length: 12 }, (_, index) => {
+    const month = `${year}-${String(index + 1).padStart(2, "0")}`;
+    return { month, count: left.filter((exit) => exit.lastWorkingDay.startsWith(month)).length };
+  });
+  const reasons = Object.entries(EXIT_TYPES)
+    .map(([key, name]) => ({ key, name, value: left.filter((exit) => exit.type === key).length }))
+    .filter((row) => row.value)
+    .sort((a, b) => b.value - a.value);
+  const known = left.filter((exit) => exit.joinedOn).map(monthsStayed);
+  const stays = STAYS.map(([name, limit], index) => ({
+    name,
+    count: known.filter((count) => count < limit && count >= (STAYS[index - 1]?.[1] ?? -Infinity)).length,
+  }));
+
+  const term = search.trim().toLowerCase();
+  const listed = exits.filter(
+    (exit) =>
+      (!status || exit.status === status) &&
+      [exit.employeeName, exit.employeeId, exit.clientSite].some((text) => String(text || "").toLowerCase().includes(term))
+  );
+  const empty = loading ? "Loading..." : `Nobody has left in ${year}.`;
+
   return (
-    <div className="space-y-6">
-      <PageHeader
-        title="Exits & Settlement"
-        subtitle="People who are leaving, their clearance and final settlement."
-      >
-        <select className="input max-w-[180px]" aria-label="Status" value={status} onChange={(e) => setStatus(e.target.value)}>
-          <option value="">All exits</option>
-          <option value="OPEN">In progress</option>
-          <option value="SETTLED">Settled</option>
-          <option value="PAID">Paid</option>
-          <option value="CANCELLED">Cancelled</option>
-        </select>
-        <CompanySelect value={company} onChange={setCompany} />
+    <div className="space-y-5">
+      <PageHeader title="Exits & Settlement" subtitle="Follow each person from notice to final payment.">
+        <CompanySelect value={company} onChange={(value) => { setCompany(value); setPage(1); }} />
+        <button type="button" className="btn-primary" onClick={() => { setMessage(""); setChoosing({ id: "" }); }}>
+          <Icon name="plus" size={16} /> Record exit
+        </button>
       </PageHeader>
 
-      <p className="text-sm text-ink-600 dark:text-ink-300">
-        To add someone, open their record in All Employees and choose Record exit.
-      </p>
       <Notice>{error}</Notice>
+      <Notice type="success">{message}</Notice>
 
-      <div className="card overflow-x-auto">
-        <table className="w-full min-w-[820px] text-sm">
-          <thead>
-            <tr className="table-head">
-              {["Employee", "Leaving", "Last working day", "Net settlement", "Status"].map((title) => (
-                <th key={title} className="p-4 font-medium">{title}</th>
-              ))}
-              <th className="p-4 text-right font-medium">Actions</th>
-            </tr>
-          </thead>
-          <tbody>
-            {exits.map((exit) => (
-              <tr key={exit._id} className="table-row">
-                <td className="p-4">
-                  <p className="font-medium text-ink-800 dark:text-ink-100">{exit.employeeName}</p>
-                  <p className="text-xs text-ink-400">
-                    {exit.employeeId} · {companyName(exit.company)} · {exit.clientSite}
-                  </p>
-                </td>
-                <td className="max-w-[240px] p-4">
-                  {EXIT_TYPES[exit.type]}
-                  <p className="truncate text-xs text-ink-400" title={exit.reason}>{exit.reason}</p>
-                </td>
-                <td className="p-4">{formatDay(exit.lastWorkingDay)}</td>
-                <td className="p-4 font-semibold text-ink-900 dark:text-white">
-                  {["SETTLED", "PAID"].includes(exit.status) ? inr(exit.netAmount) : "—"}
-                </td>
-                <td className="p-4"><Badge status={statusLabel(exit)} /></td>
-                <td className="p-4 text-right">
-                  {exit.status !== "CANCELLED" && (
-                    <button className="btn-outline !px-3 !py-1.5 text-xs" aria-label={`Open settlement of ${exit.employeeName}`} onClick={() => setOpenId(exit._id)}>
-                      Open
-                    </button>
-                  )}
-                </td>
-              </tr>
-            ))}
-            {exits.length === 0 && !error && (
-              <tr>
-                <td colSpan={6} className="p-8 text-center text-ink-400">
-                  {loading ? "Loading..." : "No exits recorded."}
-                </td>
-              </tr>
-            )}
-          </tbody>
-        </table>
+      <div className="grid grid-cols-2 gap-4 xl:grid-cols-4">
+        <StatCard label="In progress" value={data && current.length} note={data && (overdue ? `${overdue} waiting over 7 days` : "None waiting over 7 days")} tone={overdue ? "warn" : undefined} icon="exit" />
+        <StatCard label={`Left in ${year}`} value={data && left.length} note={data && (team ? `${Math.round((left.length / team) * 100)}% of the team` : "No employees yet")} icon="users" />
+        <StatCard label="To pay out" value={data && inr(toPay.reduce((sum, amount) => sum + amount, 0))} note={plural(toPay.length, "settlement")} icon="wallet" />
+        <StatCard label="Days to settle" value={data && (waits.length ? Math.round(waits.reduce((sum, days) => sum + days, 0) / waits.length) : "—")} note={waits.length || !data ? `Average in ${year}` : `None settled in ${year}`} icon="clock" />
       </div>
 
-      {openId && (
+      <h2 className="card-title !text-lg">In progress</h2>
+      {current.length ? (
+        <ul className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+          {current.map((exit) => {
+            const [text, tone] = stateOf(exit);
+            const paying = exit.status === "SETTLED";
+            return (
+              <li key={exit._id} className="card flex flex-col p-4">
+                <div className="flex items-center justify-between gap-2">
+                  <Person name={exit.employeeName} detail={`${exit.employeeId}, last day ${shortDay(exit.lastWorkingDay)}`} />
+                  <Pill tone={tone}>{text}</Pill>
+                </div>
+                <ul className="my-4 grid grid-cols-2 gap-2.5 text-[13px]">
+                  {Object.entries(CLEARANCE_SHORT).map(([key, label]) => {
+                    const done = exit.clearance[key];
+                    return (
+                      <li key={key} className={`flex items-center gap-2 ${done ? "text-ink-900 dark:text-white" : "text-ink-600 dark:text-ink-300"}`}>
+                        <span aria-hidden="true" className={`flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-full ${done ? "bg-[#2F8A2B] text-white" : "border-[1.5px] border-ink-300 dark:border-ink-600"}`}>
+                          {done && <Icon name="tick" size={11} />}
+                        </span>
+                        {label}<span className="sr-only">: {done ? "yes" : "not yet"}</span>
+                      </li>
+                    );
+                  })}
+                </ul>
+                <div className="mt-auto flex items-end justify-between gap-3 border-t border-ink-100 pt-3 dark:border-ink-800">
+                  <div>
+                    <p className="text-[13px] text-ink-500 dark:text-ink-300">{paying ? "Settlement" : "Settlement so far"}</p>
+                    <p className="font-semibold text-ink-900 dark:text-white">{amountText(amountOf(exit))}</p>
+                  </div>
+                  <button type="button" className={paying ? "btn-primary" : "btn-soft"} aria-label={`${paying ? "Mark paid" : "Continue"}: ${exit.employeeName}`} onClick={() => setOpened({ id: exit._id, paying })}>
+                    {paying ? "Mark paid" : "Continue"}
+                  </button>
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+      ) : (
+        <p className="card px-6 py-8 text-center text-sm text-ink-500 dark:text-ink-300">{loading ? "Loading..." : "Nobody is leaving at the moment."}</p>
+      )}
+
+      <div className="grid grid-cols-1 gap-4 xl:grid-cols-3">
+        <ChartCard title="People leaving" subtitle={`Each month, ${year}`} columns={["Month", "People"]} rows={left.length ? months.map((row) => [fullMonth(row.month), row.count]) : []} empty={empty}>
+          <ColumnChart data={months} series={[["count", "People"]]} height={170} formatX={(month) => shortMonth(month)[0]} formatTip={fullMonth} />
+        </ChartCard>
+        <ChartCard title="Why they left" subtitle={year} columns={["Reason", "People"]} rows={reasons.map((row) => [row.name, row.value])} empty={empty}>
+          <RankedBars rows={reasons} />
+        </ChartCard>
+        <ChartCard title="How long they stayed" subtitle={`When they left, ${year}`} columns={["Time with the group", "People"]} rows={known.length ? stays.map((row) => [row.name, row.count]) : []} empty={empty}>
+          <ColumnChart data={stays} xKey="name" series={[["count", "People"]]} labels height={170} />
+        </ChartCard>
+      </div>
+
+      <Panel
+        flush
+        title="All exits"
+        subtitle={plural(listed.length, "exit")}
+        action={
+          <div className="flex w-full flex-wrap items-end gap-2.5 sm:w-auto">
+            <FormField label="Search" type="search" className="min-w-0 flex-1 sm:w-56" placeholder="Name, ID or site" value={search} onChange={(event) => { setSearch(event.target.value); setPage(1); }} />
+            <FormField label="Status" className="w-[150px]" value={status} onChange={(event) => { setStatus(event.target.value); setPage(1); }}>
+              <option value="">All</option>
+              {Object.entries(STATUSES).map(([key, [label]]) => <option key={key} value={key}>{label}</option>)}
+            </FormField>
+          </div>
+        }
+      >
+        <div className="relative overflow-x-auto">
+          <table className="table-cards w-full min-w-[820px] text-sm">
+            <thead>
+              <tr className="table-head">
+                <th className="px-5 py-3">Employee</th>
+                <th className="px-3 py-3">Leaving</th>
+                <th className="px-3 py-3">Last working day</th>
+                <th className="px-3 py-3 text-right">Settlement</th>
+                <th className="px-3 py-3">Status</th>
+                <th className="px-5 py-3"><span className="sr-only">Actions</span></th>
+              </tr>
+            </thead>
+            <tbody>
+              {listed.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE).map((exit) => (
+                <tr key={exit._id} className="table-row">
+                  <td className="px-5 py-2.5"><Person name={exit.employeeName} detail={`${exit.employeeId} · ${exit.clientSite}`} /></td>
+                  <td className="max-w-[240px] px-3 py-2.5">
+                    {EXIT_TYPES[exit.type]}
+                    <p className="truncate text-xs text-ink-500 dark:text-ink-300" title={exit.reason}>{exit.reason}</p>
+                  </td>
+                  <td data-label="Last day" className="whitespace-nowrap px-3 py-2.5">{formatDay(exit.lastWorkingDay)}</td>
+                  <td data-label="Settlement" className="px-3 py-2.5 text-right font-semibold tabular-nums text-ink-900 dark:text-white">{exit.status === "CANCELLED" ? "—" : amountText(amountOf(exit))}</td>
+                  <td className="px-3 py-2.5"><Pill tone={STATUSES[exit.status][1]}>{STATUSES[exit.status][0]}</Pill></td>
+                  <td className="px-5 py-2.5 text-right">
+                    {exit.status !== "CANCELLED" && (
+                      <button type="button" className="btn-soft" aria-label={`Open settlement of ${exit.employeeName}`} onClick={() => setOpened({ id: exit._id })}>Open</button>
+                    )}
+                  </td>
+                </tr>
+              ))}
+              {!listed.length && !error && (
+                <tr>
+                  <td colSpan={6} className="px-5 py-10 text-center text-ink-500 dark:text-ink-300">{loading ? "Loading..." : exits.length ? "No exits match." : "No exits recorded."}</td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+        <Pager page={page} limit={PAGE_SIZE} total={listed.length} onChange={setPage} />
+      </Panel>
+
+      <Modal
+        open={!!choosing}
+        onClose={() => setChoosing(null)}
+        title="Record exit"
+        footer={
+          <>
+            <button type="button" className="btn-outline" onClick={() => setChoosing(null)}>Cancel</button>
+            <button type="button" className="btn-primary" disabled={!choosing?.employee} onClick={() => { setLeaver(choosing.employee); setChoosing(null); }}>Continue</button>
+          </>
+        }
+      >
+        <label className="label" htmlFor="exit-employee">Who is leaving?</label>
+        <EmployeeSelect id="exit-employee" value={choosing?.id || ""} onChange={(id, employee) => setChoosing({ id, employee })} />
+        <p className="mt-2 text-xs text-ink-500 dark:text-ink-300">
+          For someone who is already inactive, open their row menu in All Employees.
+        </p>
+      </Modal>
+      {leaver && (
+        <RecordExit
+          employee={{ ...leaver, isActive: true }}
+          onClose={() => setLeaver(null)}
+          onDone={(text) => {
+            setLeaver(null);
+            setMessage(text);
+            reload();
+          }}
+        />
+      )}
+
+      {opened && (
         <Settlement
-          id={openId}
+          id={opened.id}
+          paying={opened.paying}
           onChanged={reload}
-          onClose={() => setOpenId("")}
+          onClose={() => {
+            setOpened(null);
+            reload(); // the ticks and the amount so far
+          }}
         />
       )}
     </div>
   );
 }
+
+const PAY = { status: "PAID", text: "This only records the payment. It sends no money and cannot be undone.", button: "Mark as paid" };
 
 const toForm = (exit) => ({
   ...Object.fromEntries(AMOUNTS.map((key) => [key, String(exit[key] || 0)])),
@@ -139,10 +309,10 @@ const toForm = (exit) => ({
   remarks: exit.remarks || "",
 });
 
-function Settlement({ id, onChanged, onClose }) {
+function Settlement({ id, paying, onChanged, onClose }) {
   const [state, setState] = useState(null); // { exit, facts }
   const [form, setForm] = useState(null);
-  const [asking, setAsking] = useState(null); // { status, text, button }
+  const [asking, setAsking] = useState(paying ? PAY : null); // { status, text, button }
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
@@ -209,7 +379,7 @@ function Settlement({ id, onChanged, onClose }) {
       open
       wide="extra"
       title="Final settlement"
-      subtitle={exit && `${exit.employeeName} · ${exit.employeeId} · ${statusLabel(exit)}`}
+      subtitle={exit && `${exit.employeeName} · ${exit.employeeId} · ${STATUSES[exit.status][0]}`}
       onClose={onClose}
       footer={
         exit && (
@@ -240,7 +410,7 @@ function Settlement({ id, onChanged, onClose }) {
                 {exit.status === "SETTLED" && (
                   <>
                     <button className="btn-outline" disabled={busy} onClick={() => move("OPEN")}>Reopen</button>
-                    <button className="btn-primary" disabled={busy} onClick={() => setAsking({ status: "PAID", text: "This only records the payment. It sends no money and cannot be undone.", button: "Mark as paid" })}>Mark as paid</button>
+                    <button className="btn-primary" disabled={busy} onClick={() => setAsking(PAY)}>Mark as paid</button>
                   </>
                 )}
               </>
@@ -256,12 +426,12 @@ function Settlement({ id, onChanged, onClose }) {
           <div className="space-y-6">
             {open && facts.draftMonths.length > 0 && (
               <Notice type="warning">
-                Finalize the payslip for {facts.draftMonths.map(monthLabel).join(", ")} in Payroll first.
+                Finalize the payslip for {facts.draftMonths.map(fullMonth).join(", ")} in Payroll first.
               </Notice>
             )}
             {open && facts.lastPayslipMissing && (
               <Notice type="warning">
-                There is no payslip for {monthLabel(facts.lastMonth)} yet, so that salary is not
+                There is no payslip for {fullMonth(facts.lastMonth)} yet, so that salary is not
                 included. Generate it in Payroll if it is due.
               </Notice>
             )}
@@ -305,7 +475,7 @@ function Settlement({ id, onChanged, onClose }) {
             </div>
             <dl className="space-y-2 border-t border-brand-200 pt-4 dark:border-ink-700">
               {[
-                ...facts.salaries.map((slip) => [`Salary, ${monthLabel(slip.month)}`, slip.netPay]),
+                ...facts.salaries.map((slip) => [`Salary, ${fullMonth(slip.month)}`, slip.netPay]),
                 ["Other payments", sum(PAYMENTS)],
                 ["Recovery", -sum(RECOVERIES)],
               ].map(([label, value]) => (

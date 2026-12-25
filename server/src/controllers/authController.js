@@ -131,6 +131,8 @@ export const loginAdmin = async (req, res) => {
     }
 
     const token = createToken(admin);
+    // updatedAt keeps meaning "the account was changed"
+    await Admin.updateOne({ _id: admin._id }, { lastLoginAt: new Date() }, { timestamps: false });
 
     return res.status(200).json({
       success: true,

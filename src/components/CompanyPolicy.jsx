@@ -1,11 +1,13 @@
 import { useEffect, useState } from "react";
 import api from "../api/axios";
 import useApi from "../hooks/useApi";
-import { errorMessage } from "../utils/format";
+import { errorMessage, plural } from "../utils/format";
 import FormField from "./ui/FormField";
 import Notice from "./ui/Notice";
+import Panel from "./ui/Panel";
+import Tabs from "./ui/Tabs";
 
-const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+const DAYS = [["1", "Mon"], ["2", "Tue"], ["3", "Wed"], ["4", "Thu"], ["5", "Fri"], ["6", "Sat"], ["0", "Sun"], ["", "Different for each person"]];
 
 export default function CompanyPolicy() {
   const { data, error: loadError } = useApi("/policy");
@@ -19,7 +21,10 @@ export default function CompanyPolicy() {
     setForm({ leavePerMonth, carryForward: String(carryForward), weeklyOffDay: String(weeklyOffDay ?? "") });
   }, [data]);
 
-  const set = (key) => (e) => setForm({ ...form, [key]: e.target.value });
+  const set = (key, value) => {
+    setMessage(null);
+    setForm({ ...form, [key]: value });
+  };
 
   const submit = async (event) => {
     event.preventDefault();
@@ -39,46 +44,39 @@ export default function CompanyPolicy() {
     }
   };
 
+  if (!form) return <Notice>{loadError}</Notice>;
+
+  const yearly = Number(form.leavePerMonth) * 12;
+  const example =
+    form.carryForward === "true"
+      ? yearly >= 3
+        ? `Example: someone who joined in January and took 3 days has ${plural(yearly - 3, "paid day")} left in December.`
+        : `Example: someone who joined in January has earned ${plural(yearly, "paid day")} by December.`
+      : `Example: everyone has ${plural(Number(form.leavePerMonth), "paid day")} each month. Days not used end with the month.`;
+
   return (
-    <section className="card p-6">
-      <h3 className="card-title mb-1">Company policy</h3>
-      <p className="mb-4 text-xs text-ink-500 dark:text-ink-400">
-        Used for every company in the group. Leave already approved does not change.
-      </p>
-      <Notice>{loadError}</Notice>
-      {form && (
-        <form onSubmit={submit} className="space-y-4">
-          <div className="grid gap-4 sm:grid-cols-2">
-            <FormField
-              label="Paid leave each month (days)"
-              type="number" min="0" max="10" step="0.5" required
-              hint="Shared by earned, sick and casual leave."
-              value={form.leavePerMonth}
-              onChange={set("leavePerMonth")}
-            />
-            <FormField
-              label="Unused leave"
-              hint={form.carryForward === "true" ? "It ends on 31 December." : "It ends with each month."}
-              value={form.carryForward}
-              onChange={set("carryForward")}
-            >
-              <option value="true">Carries forward to the next month</option>
-              <option value="false">Does not carry forward</option>
-            </FormField>
-            <FormField
-              label="Weekly off"
-              hint="Filled in on the Attendance page that day. HR can still change it."
-              value={form.weeklyOffDay}
-              onChange={set("weeklyOffDay")}
-            >
-              <option value="">Different for each person</option>
-              {DAYS.map((name, index) => <option key={name} value={index}>{name}</option>)}
-            </FormField>
-          </div>
-          <Notice type={message?.type}>{message?.text}</Notice>
-          <button className="btn-primary" type="submit" disabled={saving}>Save company policy</button>
-        </form>
-      )}
-    </section>
+    <form onSubmit={submit} className="space-y-4">
+      <Panel title="Leave" subtitle="Used for every company in the group. Leave already approved does not change.">
+        <div className="grid gap-4 sm:grid-cols-2">
+          <FormField
+            label="Paid leave each month (days)"
+            type="number" min="0" max="10" step="0.5" required
+            hint="Shared by earned, sick and casual leave"
+            value={form.leavePerMonth}
+            onChange={(event) => set("leavePerMonth", event.target.value)}
+          />
+          <FormField label="Unused leave" value={form.carryForward} onChange={(event) => set("carryForward", event.target.value)}>
+            <option value="true">Carries forward until December</option>
+            <option value="false">Ends with each month</option>
+          </FormField>
+        </div>
+        <p className="mt-4 rounded-[10px] bg-brand-50 px-4 py-3.5 text-sm text-brand-700 dark:bg-ink-800 dark:text-ink-100">{example}</p>
+      </Panel>
+      <Panel title="Weekly off" subtitle="Filled in on the Attendance page that day. HR can still change it.">
+        <Tabs tabs={DAYS} value={form.weeklyOffDay} onChange={(value) => set("weeklyOffDay", value)} />
+      </Panel>
+      <Notice type={message?.type}>{message?.text}</Notice>
+      <button className="btn-primary" type="submit" disabled={saving}>{saving ? "Saving..." : "Save company policy"}</button>
+    </form>
   );
 }

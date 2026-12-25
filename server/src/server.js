@@ -16,6 +16,7 @@ import payrollRoutes from "./routes/payrollRoutes.js";
 import policyRoutes from "./routes/policyRoutes.js";
 import exitRoutes from "./routes/exitRoutes.js";
 import notificationRoutes from "./routes/notificationRoutes.js";
+import insightsRoutes from "./routes/insightsRoutes.js";
 import dashboardRoutes from "./routes/dashboardRoutes.js";
 import { closeDueExits } from "./services/exitService.js";
 import { ensureEmployeeCodeConfigs } from "./services/employeeCodeService.js";
@@ -49,6 +50,7 @@ app.use("/api/policy", policyRoutes);
 app.use("/api/exits", exitRoutes);
 app.use("/api/notifications", notificationRoutes);
 app.use("/api/dashboard", dashboardRoutes);
+app.use("/api/insights", insightsRoutes);
 
 // Basic API
 app.get("/", (req, res) => {

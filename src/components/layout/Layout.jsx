@@ -3,13 +3,14 @@ import { useState } from "react";
 import { Outlet, useLocation } from "react-router-dom";
 import Sidebar from "./Sidebar";
 import Topbar from "./Topbar";
+import BottomBar from "./BottomBar";
 import Leaf from "../ui/Leaf";
 import { useAuth } from "../../context/AuthContext";
 
 const TITLES = {
   "/": "Dashboard",
-  "/employees": "Employees",
-  "/employee-application": "New Employee Application",
+  "/employees": "All Employees",
+  "/employee-application": "Add New Employee",
   "/document-verification": "Document Verification",
   "/admin-management": "Admin Management",
   "/attendance": "Attendance",
@@ -47,10 +48,12 @@ export default function Layout() {
           title={title}
         />
 
-        <main className="mx-auto max-w-[1600px] p-4 lg:p-8">
+        <main className="mx-auto max-w-[1600px] p-4 pb-24 lg:px-7 lg:py-6">
           <Outlet />
         </main>
       </div>
+
+      <BottomBar onMenuClick={() => setSidebarOpen(true)} />
     </div>
   );
 }

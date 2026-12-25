@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useAuth } from "../context/AuthContext";
 import Notice from "./ui/Notice";
+import Panel from "./ui/Panel";
 import { errorMessage } from "../utils/format";
 
 const EMPTY = { currentPassword: "", newPassword: "", repeat: "" };
@@ -44,11 +45,8 @@ export default function ChangePassword() {
   };
 
   return (
-    <form
-      onSubmit={submit}
-      className="mt-6 space-y-4 border-t border-ink-100 pt-5 dark:border-ink-800"
-    >
-      <h4 className="text-sm font-medium text-ink-800 dark:text-ink-100">Change password</h4>
+    <Panel title="Change password" subtitle="At least 8 characters. Other devices are signed out.">
+    <form onSubmit={submit} className="space-y-4">
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
         {FIELDS.map(([key, label, autoComplete]) => (
           <div key={key}>
@@ -71,5 +69,6 @@ export default function ChangePassword() {
         {saving ? "Saving..." : "Change password"}
       </button>
     </form>
+    </Panel>
   );
 }

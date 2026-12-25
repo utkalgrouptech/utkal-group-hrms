@@ -37,7 +37,7 @@ html {
   }
 
   .btn {
-    @apply inline-flex items-center justify-center gap-2 rounded-lg px-4 py-2 text-sm font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-40 dark:focus-visible:ring-offset-ink-900;
+    @apply inline-flex min-h-10 items-center justify-center gap-2 rounded-lg px-4 py-2 text-sm font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-40 dark:focus-visible:ring-offset-ink-900;
   }
   .btn-primary {
     @apply btn bg-brand-600 bg-brand-gradient text-white shadow-sm hover:brightness-125;
@@ -53,7 +53,7 @@ html {
   }
 
   .input {
-    @apply w-full rounded-lg border border-ink-200 bg-white px-3 py-2 text-sm text-ink-800 placeholder:text-ink-400 hover:border-ink-300 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/25 dark:border-ink-700 dark:bg-ink-950/40 dark:text-ink-100 dark:hover:border-ink-600 dark:focus:border-brand-400;
+    @apply min-h-10 w-full rounded-lg border border-ink-200 bg-white px-3 py-2 text-sm text-ink-800 placeholder:text-ink-400 hover:border-ink-300 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/25 dark:border-ink-700 dark:bg-ink-950/40 dark:text-ink-100 dark:hover:border-ink-600 dark:focus:border-brand-400;
   }
   .label {
     @apply mb-1.5 block text-xs font-medium text-ink-600 dark:text-ink-300;
@@ -63,12 +63,53 @@ html {
     @apply inline-flex items-center whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-medium;
   }
 
-  /* Navy title band used on every data table */
+  /* A quiet button for an action on one row */
+  .btn-soft {
+    @apply btn bg-brand-50 text-brand-700 hover:bg-brand-100 dark:bg-ink-800 dark:text-ink-100 dark:hover:bg-ink-700;
+  }
+  .btn-good {
+    @apply btn bg-[#2F8A2B] text-white hover:bg-[#27751F];
+  }
+  .btn-bad {
+    @apply btn border border-red-200 bg-white text-red-700 hover:bg-red-50 dark:border-red-900 dark:bg-ink-900 dark:text-red-300 dark:hover:bg-red-950;
+  }
+  .btn-small {
+    @apply !min-h-9 !px-3 !py-1.5 text-[13px];
+  }
+
+  /* Column titles used on every data table */
   .table-head {
-    @apply bg-[#0C007E] text-left text-xs text-white dark:bg-brand-800;
+    @apply border-b border-ink-100 bg-ink-50 text-left text-xs font-semibold text-ink-600 dark:border-ink-800 dark:bg-ink-950/40 dark:text-ink-300;
   }
   .table-row {
     @apply border-b border-ink-100 text-ink-600 transition-colors last:border-0 hover:bg-brand-50/60 dark:border-ink-800 dark:text-ink-300 dark:hover:bg-ink-800/50;
+  }
+
+  /* On a phone each row of a wide table becomes a card, so nothing is off screen */
+  @media (max-width: 639px) {
+    .table-cards {
+      @apply block !min-w-0;
+    }
+    .table-cards thead {
+      @apply hidden;
+    }
+    .table-cards tbody {
+      @apply block;
+    }
+    .table-cards tr {
+      @apply flex flex-wrap items-center gap-x-4 gap-y-2.5 px-5 py-4;
+    }
+    .table-cards td {
+      @apply block max-w-full p-0 text-left;
+    }
+    .table-cards td:first-child,
+    .table-cards td:last-child {
+      @apply w-full;
+    }
+    .table-cards td[data-label]::before {
+      @apply block text-xs font-normal text-ink-500 dark:text-ink-300;
+      content: attr(data-label);
+    }
   }
 
   /* The muted grey needs to be lighter on dark cards to stay readable */
@@ -147,6 +188,10 @@ input[type="file"]::file-selector-button {
     border: none !important;
     border-bottom: 1px solid #777 !important;
     box-shadow: none !important;
+  }
+
+  #joining-kit-print input::placeholder {
+    color: transparent !important;
   }
 
   #joining-kit-print img {
