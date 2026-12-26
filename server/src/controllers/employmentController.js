@@ -2,15 +2,19 @@
 import mongoose from "mongoose";
 import { COMPANY_CODES } from "../config/companies.js";
 import Attendance from "../models/Attendance.js";
+import Deduction from "../models/Deduction.js";
+import Duty from "../models/Duty.js";
 import Employee from "../models/Employee.js";
 import Exit from "../models/Exit.js";
 import Leave from "../models/Leave.js";
+import Overtime from "../models/Overtime.js";
 import Payslip from "../models/Payslip.js";
 import Task from "../models/Task.js";
 import { findApplicationProblem } from "../services/applicationCheck.js";
 import { addHistory, jobChanges } from "../services/employeeHistory.js";
 import { dateInWords } from "../utils/dateInWords.js";
 import { HttpError, handle } from "../utils/http.js";
+import { whatsappNumber } from "../utils/phone.js";
 import { isValidDate, joiningDate, todayIST } from "../utils/dates.js";
 
 const ADDRESS = [
@@ -34,6 +38,7 @@ const FIELDS = {
   "personalDetails.nextKin.relationship": "Next of kin relationship",
   "personalDetails.nextKin.address": "Next of kin address",
   "otherDetails.personalEmailAddress": "Personal email",
+  whatsappNumber: "WhatsApp number",
   ...Object.fromEntries(
     ["present", "permanent"].flatMap((kind) =>
       ADDRESS.map(([key, label]) => [
@@ -86,6 +91,9 @@ export const correctDetails = handle(async (req, res) => {
     if (DATES.includes(field) && !isValidDate(text)) {
       throw new HttpError(400, `${label} is not a valid date`);
     }
+    if (field === "whatsappNumber" && text && !whatsappNumber(text)) {
+      throw new HttpError(400, "The WhatsApp number must have 10 digits");
+    }
     if (field === "personalDetails.name" && !text) throw new HttpError(400, "Name is required");
 
     employee.set(field, text);
@@ -117,9 +125,13 @@ export const correctDetails = handle(async (req, res) => {
 
   if (changed(FIELDS["personalDetails.dateOfJoining"])) {
     const joined = joiningDate(employee);
+    const left = employee.earlierService.at(-1)?.left || "";
+    if (joined <= left) {
+      throw new HttpError(409, "The joining date must be after the last day of their earlier service");
+    }
     const earlier = await Attendance.exists({
       employee: employee._id,
-      attendanceDate: { $lt: joined },
+      attendanceDate: { $gt: left, $lt: joined },
     });
     if (earlier) {
       throw new HttpError(409, "Attendance is already marked before this joining date");
@@ -137,6 +149,9 @@ export const correctDetails = handle(async (req, res) => {
       Attendance.updateMany(mine, rename),
       Leave.updateMany(mine, rename),
       Task.updateMany(mine, rename),
+      Duty.updateMany(mine, rename),
+      Overtime.updateMany(mine, rename),
+      Deduction.updateMany(mine, rename),
       Payslip.updateMany({ ...mine, status: "DRAFT" }, rename),
       Exit.updateMany({ ...mine, status: "OPEN" }, rename),
     ]);
@@ -210,6 +225,10 @@ export const transferEmployee = handle(async (req, res) => {
     Attendance.updateMany({ ...mine, attendanceDate: { $gte: effectiveDate } }, site),
     Leave.updateMany({ ...mine, endDate: { $gte: effectiveDate } }, site),
     Task.updateMany({ ...mine, status: { $ne: "DONE" } }, site),
+    // The duty place belongs to the old site
+    Duty.updateMany({ ...mine, date: { $gte: effectiveDate } }, { ...site, post: "" }),
+    Overtime.updateMany({ ...mine, date: { $gte: effectiveDate } }, site),
+    Deduction.updateMany({ ...mine, status: { $in: ["PENDING", "APPROVED"] } }, site),
     Payslip.updateMany(
       { ...mine, status: "DRAFT", month: { $gte: effectiveDate.slice(0, 7) } },
       { ...site, designation }

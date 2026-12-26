@@ -92,6 +92,7 @@ const PERSONAL_FIELDS = [
   { path: "personalDetails.dateOfJoining", label: "Date of joining", type: "date", required: true },
   { path: "personalDetails.bloodGroup", label: "Blood group", options: BLOOD_GROUPS },
   { path: "otherDetails.personalEmailAddress", label: "Personal email", type: "email" },
+  { path: "whatsappNumber", label: "WhatsApp number", type: "tel", hint: "Empty = the phone number below" },
   { path: "personalDetails.nextKin.name", label: "Next of kin" },
   { path: "personalDetails.nextKin.relationship", label: "Relationship" },
   { path: "personalDetails.nextKin.address", label: "Next of kin address", className: "sm:col-span-2" },
@@ -270,6 +271,53 @@ export function Transfer({ employee, onClose, onDone }) {
         <li>Attendance and leave from the transfer date on move to the new site.</li>
         <li>The payslip for that month is made under the new company.</li>
       </ul>
+    </FormModal>
+  );
+}
+
+// Turning an inactive employee active again. Someone who left gets a new
+// joining date; someone switched off by mistake keeps the old one.
+export function Rejoin({ employee, onClose, onDone }) {
+  const past = [...(employee.history || [])].reverse().find((entry) => ["EXIT", "EXIT_CANCELLED", "REJOINED"].includes(entry.type));
+  const hasLeft = past?.type === "EXIT";
+  const [again, setAgain] = useState(true);
+  const [joiningDate, setJoiningDate] = useState(todayStr());
+  const joined = day(employee.personalDetails?.dateOfJoining);
+  const left = hasLeft ? past.date : day(employee.deactivatedAt);
+  const show = (date) => date.split("-").reverse().join("-");
+
+  return (
+    <FormModal
+      title="Make active again"
+      employee={employee}
+      submitLabel="Make active"
+      onClose={onClose}
+      onDone={onDone}
+      send={() => api.patch(`/employees/${employee._id}/activate`, again ? { joiningDate } : {})}
+    >
+      <p className="text-sm text-ink-600 dark:text-ink-300">
+        Joined on {joined ? show(joined) : "an unknown date"}{left && `, ${hasLeft ? "last working day" : "inactive since"} ${show(left)}`}.
+      </p>
+      {!hasLeft && (
+        <fieldset className="space-y-1">
+          <legend className="label">What happened?</legend>
+          {[[true, "They left and are joining again"], [false, "They never left, it was switched off by mistake"]].map(([value, label]) => (
+            <label key={label} className="flex min-h-10 items-center gap-2.5 text-sm text-ink-700 dark:text-ink-200">
+              <input type="radio" name="rejoin" checked={again === value} onChange={() => setAgain(value)} />
+              {label}
+            </label>
+          ))}
+        </fieldset>
+      )}
+      {again && (
+        <>
+          <FormField label="New joining date" type="date" required value={joiningDate} onChange={(e) => setJoiningDate(e.target.value)} />
+          <Notice type="warning">
+            Leave, service and gratuity are counted from this date. The earlier dates stay in the
+            history. Check their site, salary and bank details afterwards.
+          </Notice>
+        </>
+      )}
     </FormModal>
   );
 }

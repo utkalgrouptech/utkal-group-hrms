@@ -12,12 +12,13 @@ import {
   attendanceByMonth,
   attendanceBySite,
   attendanceRate,
-  leaveDaysBetween,
-  leavingDate,
+  servicePeriods,
   monthEnd,
   recentMonths,
   statusCounts,
 } from "../services/analytics.js";
+import { leaveDaysBetween } from "../services/leaveDays.js";
+import { toDecide } from "../services/leaveRequest.js";
 import { handle } from "../utils/http.js";
 import { addDays, joiningDate, todayIST } from "../utils/dates.js";
 import { isHQ, siteFilter, toEmployeeFilter } from "../utils/scope.js";
@@ -79,7 +80,7 @@ export const getDashboard = handle(async (req, res) => {
     await Promise.all([
       Employee.find({ ...toEmployeeFilter(scope), status: "APPROVED" })
         .select(
-          "employeeId personalDetails.name personalDetails.dob personalDetails.dateOfJoining employmentDetails otherDetails.identityDocuments isActive deactivatedAt"
+          "employeeId personalDetails.name personalDetails.dob personalDetails.dateOfJoining employmentDetails otherDetails.identityDocuments isActive deactivatedAt earlierService"
         )
         .lean(),
       attendanceByDay(scope, addDays(today, 1 - period), today),
@@ -92,7 +93,7 @@ export const getDashboard = handle(async (req, res) => {
         status: { $in: ["APPROVED", "PENDING"] },
         startDate: { $lte: [monthEnd(thisMonth), soon].sort()[1] },
         endDate: { $gte: `${halfYear[0]}-01` },
-      }).select("employeeName employeeId type status startDate endDate").sort({ startDate: 1 }).lean(),
+      }).select("employeeName employeeId type status startDate endDate halfDay dates").sort({ startDate: 1 }).lean(),
       hq
         ? Payslip.aggregate([
             { $match: { ...scope, month: { $in: halfYear } } },
@@ -105,7 +106,7 @@ export const getDashboard = handle(async (req, res) => {
             },
           ])
         : [],
-      Leave.countDocuments({ ...scope, status: "PENDING" }),
+      toDecide(req.admin).then((filter) => Leave.countDocuments({ ...scope, ...filter })),
       hq ? Exit.countDocuments({ ...scope, status: { $in: ["OPEN", "SETTLED"] } }) : 0,
       Employee.aggregate([
         { $match: { ...toEmployeeFilter(scope), isActive: true } },
@@ -128,10 +129,7 @@ export const getDashboard = handle(async (req, res) => {
     ]);
 
   const active = everyone.filter((employee) => employee.isActive);
-  const service = everyone.map((employee) => ({
-    joined: joiningDate(employee),
-    left: leavingDate(employee),
-  }));
+  const service = everyone.flatMap(servicePeriods);
 
   // Today's attendance counts only people who are active now.
   const todayRecords = await Attendance.find({

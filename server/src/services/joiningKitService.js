@@ -75,7 +75,9 @@ const buildKit = (data, images) => {
 
   const name = val(personal.name);
   const parent = val(personal.fatherMotherSpouseName);
-  const joined = formatDate(personal.dateOfJoining);
+  // The papers were signed when the person first joined, so they keep that date.
+  const first = data.earlierService?.[0]?.joined;
+  const joined = formatDate(first || personal.dateOfJoining);
   const place = val(job.siteLocation);
   const dobWords = dateInWords(personal.dob) || personal.dateOfBirthWords;
 

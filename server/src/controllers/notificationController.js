@@ -2,18 +2,24 @@
 // each time, so one disappears as soon as the work is done.
 import Admin from "../models/Admin.js";
 import Attendance from "../models/Attendance.js";
+import Deduction from "../models/Deduction.js";
 import Employee from "../models/Employee.js";
 import Exit from "../models/Exit.js";
 import Leave from "../models/Leave.js";
+import Overtime from "../models/Overtime.js";
 import Payslip from "../models/Payslip.js";
+import { toDecide } from "../services/leaveRequest.js";
 import { HttpError, handle } from "../utils/http.js";
 import { addDays, joiningDate, todayIST } from "../utils/dates.js";
 import { isHQ, siteFilter, toEmployeeFilter } from "../utils/scope.js";
 
-export const NOTIFICATION_KEYS = ["applications", "leaveRequests", "attendanceAlerts", "payrollReminders"];
+export const NOTIFICATION_KEYS = ["applications", "leaveRequests", "attendanceAlerts", "payRequests", "payrollReminders"];
+
+// Accounts only gets reminders about payments.
+const keysFor = (admin) => (admin.role === "ACCOUNTS" ? ["payrollReminders"] : NOTIFICATION_KEYS);
 
 const preferences = (admin) =>
-  Object.fromEntries(NOTIFICATION_KEYS.map((key) => [key, admin.notifications?.[key] !== false]));
+  Object.fromEntries(keysFor(admin).map((key) => [key, admin.notifications?.[key] !== false]));
 
 const count = (number, one, many) => `${number} ${number === 1 ? one : many}`;
 const weekAgo = () => new Date(Date.now() - 7 * 86400000);
@@ -35,10 +41,9 @@ const applications = async (admin, scope) => {
 };
 
 const leaveRequests = async (admin, scope) => {
-  if (isHQ(admin)) {
-    const pending = await Leave.countDocuments({ ...scope, status: "PENDING" });
-    return [pending && { text: `${count(pending, "leave request needs", "leave requests need")} your decision`, link: "/leaves" }];
-  }
+  const pending = await Leave.countDocuments({ ...scope, ...(await toDecide(admin)) });
+  const waiting = pending && { text: `${count(pending, "leave request needs", "leave requests need")} your decision`, link: "/leaves" };
+  if (isHQ(admin)) return [waiting];
   const reviewed = await Leave.find({
     ...scope,
     requestedBy: admin._id,
@@ -48,6 +53,7 @@ const leaveRequests = async (admin, scope) => {
   const approved = reviewed.filter((leave) => leave.status === "APPROVED").length;
   const rejected = reviewed.length - approved;
   return [
+    waiting,
     approved && { text: `${count(approved, "leave request was", "leave requests were")} approved this week`, link: "/leaves" },
     rejected && { text: `${count(rejected, "leave request was", "leave requests were")} rejected this week`, link: "/leaves" },
   ];
@@ -86,7 +92,40 @@ const attendanceAlerts = async (admin, scope) => {
   ];
 };
 
+// Overtime and deductions: waiting for HQ, or decided for Site HR.
+const payRequests = async (admin, scope) => {
+  if (isHQ(admin)) {
+    const [overtime, deductions] = await Promise.all([
+      Overtime.countDocuments({ ...scope, status: "PENDING" }),
+      Deduction.countDocuments({ ...scope, status: "PENDING" }),
+    ]);
+    return [
+      overtime && { text: `${count(overtime, "overtime entry needs", "overtime entries need")} your approval`, link: "/overtime" },
+      deductions && { text: `${count(deductions, "fine or deduction needs", "fines and deductions need")} your approval`, link: "/deductions" },
+    ];
+  }
+  const mine = { ...scope, requestedBy: admin._id, reviewedAt: { $gte: weekAgo() } };
+  const [overtime, deductions] = await Promise.all([
+    Overtime.countDocuments({ ...mine, status: "REJECTED" }),
+    Deduction.countDocuments({ ...mine, status: { $in: ["APPROVED", "REJECTED"] } }),
+  ]);
+  return [
+    overtime && { text: `HQ rejected ${count(overtime, "overtime entry", "overtime entries")} this week`, link: "/overtime" },
+    deductions && { text: `HQ decided ${count(deductions, "fine or deduction", "fines and deductions")} this week`, link: "/deductions" },
+  ];
+};
+
 const payrollReminders = async (admin, scope) => {
+  if (admin.role === "ACCOUNTS") {
+    const [salaries, settlements] = await Promise.all([
+      Payslip.countDocuments({ status: "FINALIZED", exit: null }),
+      Exit.countDocuments({ status: "SETTLED" }),
+    ]);
+    return [
+      salaries && { text: `${count(salaries, "salary is", "salaries are")} ready to pay`, link: "/" },
+      settlements && { text: `${count(settlements, "final settlement is", "final settlements are")} ready to pay`, link: "/" },
+    ];
+  }
   if (!isHQ(admin)) {
     const ready = await Payslip.countDocuments({
       ...scope, status: { $in: ["FINALIZED", "PAID"] }, finalizedAt: { $gte: weekAgo() },
@@ -109,14 +148,14 @@ const payrollReminders = async (admin, scope) => {
   ];
 };
 
-const SOURCES = { applications, leaveRequests, attendanceAlerts, payrollReminders };
+const SOURCES = { applications, leaveRequests, attendanceAlerts, payRequests, payrollReminders };
 
 export const getNotifications = handle(async (req, res) => {
   const scope = siteFilter(req.admin);
   const wanted = preferences(req.admin);
 
   const lists = await Promise.all(
-    NOTIFICATION_KEYS.filter((key) => wanted[key]).map(async (key) =>
+    keysFor(req.admin).filter((key) => wanted[key]).map(async (key) =>
       (await SOURCES[key](req.admin, scope)).filter(Boolean).map((item) => ({ ...item, type: key }))
     )
   );
@@ -125,10 +164,14 @@ export const getNotifications = handle(async (req, res) => {
 
 export const saveNotificationPreferences = handle(async (req, res) => {
   const values = {};
-  for (const key of NOTIFICATION_KEYS) {
+  for (const key of keysFor(req.admin)) {
     if (typeof req.body[key] !== "boolean") throw new HttpError(400, "Please send every choice");
-    values[key] = req.body[key];
+    values[`notifications.${key}`] = req.body[key];
   }
-  await Admin.updateOne({ _id: req.admin._id }, { notifications: values });
-  res.json({ success: true, message: "Preferences saved", preferences: values });
+  await Admin.updateOne({ _id: req.admin._id }, values);
+  res.json({
+    success: true,
+    message: "Preferences saved",
+    preferences: Object.fromEntries(keysFor(req.admin).map((key) => [key, req.body[key]])),
+  });
 });

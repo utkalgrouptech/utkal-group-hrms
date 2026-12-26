@@ -53,6 +53,9 @@ const exitSchema = new mongoose.Schema(
     settledBy: adminRef,
     settledAt: { type: Date, default: null },
     paidAt: { type: Date, default: null },
+    paidBy: adminRef,
+    paymentMode: { type: String, default: "" },
+    paymentReference: { type: String, trim: true, default: "", maxlength: 80 },
   },
   { timestamps: true }
 );

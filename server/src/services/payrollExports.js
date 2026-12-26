@@ -50,7 +50,9 @@ const esi = (items) => {
   return {
     columns: [...PERSON, "ESI number", "Days paid", "ESI wages", "Employee share", "Employer share"],
     rows: covered.map(({ slip, account }) => {
-      const wages = slip.basic + slip.hra + slip.otherAllowances;
+      const wages =
+        slip.basic + slip.hra + slip.otherAllowances +
+        (PAYROLL_RULES.esiOnOvertime ? slip.overtimePay || 0 : 0);
       return [
         ...person(slip), account?.esiNumber || "", slip.paidDays, wages, slip.esi,
         Math.ceil(wages * PAYROLL_RULES.esiEmployerRate),
@@ -62,16 +64,18 @@ const esi = (items) => {
 
 const register = (items) => {
   const amounts = [
-    ["Basic", "basic"], ["HRA", "hra"], ["Other allowances", "otherAllowances"], ["Bonus", "bonus"],
+    ["Basic", "basic"], ["HRA", "hra"], ["Other allowances", "otherAllowances"],
+    ["Overtime hours", "overtimeHours"], ["Overtime pay", "overtimePay"], ["Bonus", "bonus"],
     ["Gross earnings", "grossEarnings"], ["PF", "pf"], ["ESI", "esi"],
-    ["Professional tax", "professionalTax"], ["Other deductions", "otherDeductions"],
+    ["Professional tax", "professionalTax"],
+    ["Fines", "fines"], ["Advances and recoveries", "recoveries"], ["Other deductions", "otherDeductions"],
     ["Total deductions", "totalDeductions"], ["Net pay", "netPay"],
   ];
   return {
     columns: [...PERSON, "Designation", "Days in month", "Paid days", ...amounts.map(([name]) => name), "Status"],
     rows: items.map(({ slip }) => [
       ...person(slip), slip.designation, slip.daysInMonth, slip.paidDays,
-      ...amounts.map(([, key]) => slip[key]), slip.status === "PAID" ? "Paid" : "Finalized",
+      ...amounts.map(([, key]) => slip[key] || 0), slip.status === "PAID" ? "Paid" : "Finalized",
     ]),
     missing: [],
   };

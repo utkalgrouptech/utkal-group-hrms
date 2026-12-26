@@ -1,7 +1,5 @@
-import { addDays, daysBetween, shortDay, todayStr } from "../utils/format";
+import { addDays, daysBetween, shortDay, todayStr, weekday } from "../utils/format";
 import Panel from "./ui/Panel";
-
-const weekday = (date) => new Date(`${date}T00:00:00`).toLocaleDateString("en-IN", { weekday: "short" });
 
 // Two weeks of leave: solid is approved, dashed is waiting for approval.
 export default function LeaveTimeline({ start, end, away, typeName }) {

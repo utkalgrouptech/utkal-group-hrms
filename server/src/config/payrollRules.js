@@ -13,6 +13,13 @@ export const PAYROLL_RULES = {
   epsRate: 0.0833, // part of the employer's PF share that goes to the pension fund
   esiRate: 0.0075, // employee share of ESI, on earned gross
   esiEmployerRate: 0.0325, // employer share of ESI, on earned gross
+  // The Code on Social Security leaves overtime out of ESI wages; before
+  // 21 November 2025 it was counted. The accountant should confirm this.
+  esiOnOvertime: false,
+  // The Code on Wages: all deductions of a month together, and fines alone, may
+  // not be more than this part of the month's wages.
+  deductionLimit: 0.5,
+  fineLimit: 0.03,
   esiGrossLimit: 21000, // no ESI when the monthly gross salary is above this
 };
 

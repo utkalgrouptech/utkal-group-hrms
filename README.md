@@ -1,8 +1,9 @@
 # Utkal Group HRMS
 
 HR management system for Utkal Group: employee joining applications, document
-verification, approvals, joining-kit PDFs, attendance, leave, tasks, payroll,
-transfers, and exits with final settlement.
+verification, approvals, joining-kit PDFs, duty schedule, attendance (by hand or
+from a face or fingerprint machine), leave, overtime, fines and deductions,
+tasks, payroll, transfers, and exits with final settlement.
 
 Live site: https://hrms.utkalgroup.in
 
@@ -41,8 +42,8 @@ On Windows, `start-local.cmd` starts all three. It expects MongoDB in
 ### Test records
 
 With the app running, `npm run test-data:add` inside `server/` creates sample
-employees, attendance, leave, tasks and payslips for every company, plus one Site
-HR login each. `npm run test-data:remove` deletes only those records. It works
+employees, duties, attendance, leave, overtime, deductions, tasks and payslips for
+every company, plus one Site HR login each. `npm run test-data:remove` deletes only those records. It works
 only with a database on this computer, and reads the logins it needs from
 `server/.env` (see the top of `server/scripts/test-data.mjs`).
 
@@ -60,9 +61,23 @@ The people in it are invented; never add real employees to it.
 |---|---|
 | Super Admin | All sites. Creates HQ Admin and Site HR accounts. Can approve with missing documents if a reason is given. |
 | HQ Admin | All sites. Verifies and approves employees, and creates Site HR accounts. |
-| Site HR | Only employees at the assigned company and site. |
+| Site HR | Only employees at the assigned company and site. Decides the leave these employees ask for in their own login. |
+| Accounts | All sites, but only what is needed to pay: whom to pay with bank details, finalized payslips, bank, PF and ESI sheets, approved overtime and deductions. Can mark payments as paid. Cannot change amounts or bank details, or open employee files. |
+| Employee | Only their own page: duty of the week, attendance of the month, leave, and finalized salary slips. Can ask for leave. |
 
-All three can edit an employee while the application is a draft or needs
+Accounts logins are made in Admin Management. What they may use is listed in
+`server/src/middleware/accountsAccess.js`; everything else is refused.
+
+Employees sign in on the same page with their employee ID. Site HR or HQ gives
+the login under **All Employees > More > Employee login**: a temporary password,
+shown once and sent on WhatsApp, that works for 7 days and must be changed at the
+first sign-in. The same place makes a new password for someone who forgot theirs,
+and closes the login. A login also stops when the employee turns inactive. These
+logins are kept apart from the others (`models/EmployeeLogin.js`,
+`middleware/employeeAuth.js`) and open only `/api/me`, which never takes an
+employee ID from the browser.
+
+Super Admin, HQ Admin and Site HR can edit an employee while the application is a draft or needs
 correction. Only Site HR can submit it. After approval only HQ can change
 details, transfer the employee or record an exit. The joining
 kit checklist is filled in only by HQ Admin or Super Admin, in Document
@@ -122,6 +137,60 @@ December. HQ changes this, and the usual weekly off day, under Settings >
 Company policy. Paid leave over the balance is refused; it can be requested, or
 approved, as unpaid leave.
 
+A leave request can be for half a day, with a document, a phone number and the
+person who covers the work. The signed leave form is a PDF.
+
+Leave that an employee asks for in their own login goes to the Site HR of their
+site, who approves or rejects it. HQ sees it too and can decide it. Leave that
+Site HR enters, and leave from a site without a Site HR, waits for HQ.
+
+### Duty schedule
+
+HR plans each person's shift, duty place and days off, for one day or for many
+people and days at once, and can copy the week before. The week prints as a PDF
+roster. Shift times are set by HQ under **Shift times**. Days with approved leave
+are skipped, and a planned day off is filled in on the Attendance page.
+
+### Overtime
+
+The Overtime page finds days in attendance that were longer than the planned
+duty, or than the normal day where no duty was planned. Site HR sends them to HQ,
+and HQ approves. Approved hours are paid with that month's payslip. The overtime
+sheet is a PDF to sign, or Excel by person or by day. The rules (normal hours,
+twice the normal hourly pay, from how many minutes) are under Settings > Company
+policy.
+
+### Fines and deductions
+
+Fines, advances, uniforms, damage and other amounts are taken from the payslip by
+themselves, in one or more months. Site HR asks, HQ approves. A fine needs a
+confirmation that the employee was heard, and the page warns when it is above 3%
+of the monthly pay. All deductions together stop at half of the earnings; the rest
+waits for the next payslip.
+
+### WhatsApp messages
+
+The WhatsApp button on a payslip, a leave decision, a duty week or a new
+employee login opens WhatsApp
+with the message already written. The user presses Send there, from their own
+WhatsApp, so no paid service is needed. WhatsApp does not let a web page attach a
+file, so the salary slip is a private link to the PDF that works for 30 days.
+**Send PDF file** in the payslip gives the file itself: phones open the share
+list, computers download it to drag into the chat. The HRMS knows that WhatsApp
+was opened, not whether the message was sent.
+
+### Face and fingerprint machines
+
+A machine that supports ADMS (also called Cloud Server or push) sends its punches
+to `/iclock` on the API. The first punch of a day is the check-in and the last one
+the check-out. Machines are added under **Punch Machines**, which also shows how to
+connect one, lists numbers nobody knows, and reads the file a machine saves on a
+USB stick. Attendance corrected by hand is not changed by a punch.
+
+Faces and fingerprints stay in the machine. The HRMS keeps the number, the time
+and the way of punching. This has been tested with simulated punches, not yet with
+a real machine. The live site does not pass `/iclock` to the API yet.
+
 ### Changes after approval
 
 - **Edit** corrects personal details, addresses and ID numbers.
@@ -130,6 +199,9 @@ approved, as unpaid leave.
   keeps the job the employee joined in.
 - **Record exit** starts an entry on the Exits & Settlement page. The employee
   turns inactive after the last working day.
+- **Activate** asks for a new joining date when someone who left joins again.
+  Leave, service and gratuity count from it. The earlier dates are kept, so old
+  attendance, payslips and the signed joining kit do not change.
 
 All of these are listed under History in the employee's details.
 
@@ -175,7 +247,11 @@ which is kept for reference only.
    - PF is worked out on basic salary up to the limit in `payrollRules.js`:
      Rs 25,000 from 17 September 2026, Rs 15,000 before. September 2026 is worked
      out in two parts.
-3. HQ adds any bonus or deduction, then finalizes. Site HR sees a payslip only
+   - Approved overtime is added, and approved fines, advances and other
+     deductions are taken off.
+   - Draft payslips of the month before are also made by themselves at the start
+     of a month. This can be switched off under Settings > Company policy.
+3. HQ adds any bonus, then finalizes. Site HR sees a payslip only
    once it is finalized. Marking it paid is a record; no money is sent.
 4. **Download sheets** makes Excel files from the finalized payslips: bank
    payments, salary register, PF and ESI. Bank account, UAN and ESI numbers are
@@ -183,7 +259,9 @@ which is kept for reference only.
 
 The PF and ESI sheets are working papers, not the upload files of the government
 portals. Have an accountant confirm the rates before the first real filing.
-Policy penalties and overtime are not calculated automatically.
+Also confirm how ESI treats overtime: it is left out here (`payrollRules.js`).
+The **Whom to Pay** page lists every finalized salary and settlement with the bank
+details, for HQ and Accounts.
 
 ## Branding
 
@@ -231,13 +309,24 @@ sudo systemctl start hrms-backup && sudo journalctl -u hrms-backup -n 5 --no-pag
 ```
 
 These backups are on the server itself, so they help after a mistake but not if
-the server is lost. Keep a copy somewhere else as well.
+the server is lost. To keep a copy on a Google Drive as well, run
+`sudo bash connect-drive.sh` once. It asks for a Google sign-in and for a password
+that locks the files before they leave the server. Every daily backup is then
+copied, checked and kept there for 60 days.
+
+To get one back: `sudo rclone --config /etc/hrms-backup/rclone.conf copy
+locked:<date> ./restore`. On a new server, run `connect-drive.sh` again with the
+same Google account and the same password. **Without that password the copies
+cannot be opened.**
 
 This repository is public. Never commit `.env` files, passwords, real employee
 details or uploaded documents. Files ending in `.local` are ignored by Git.
 
 ## Not finished yet
 
-- Backups are not copied off the live server.
-- Employees have no logins of their own yet.
+- The live server's backups are not copied to Google Drive until
+  `connect-drive.sh` has been run there.
+- The live server does not accept attendance machines yet (`/iclock`).
 - Notifications are shown in the app only, not sent by email.
+
+Not needed for now: income tax (TDS), and adding employees from an Excel file.

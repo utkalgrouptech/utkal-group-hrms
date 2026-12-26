@@ -27,7 +27,7 @@ const adminSchema = new mongoose.Schema(
     role: {
   type: String,
   required: true,
-  enum: ["SUPER_ADMIN", "ADMIN", "HR"],
+  enum: ["SUPER_ADMIN", "ADMIN", "HR", "ACCOUNTS"],
 },
 
     // Site assignment for Site HR accounts
@@ -54,6 +54,7 @@ const adminSchema = new mongoose.Schema(
       leaveRequests: { type: Boolean, default: true },
       attendanceAlerts: { type: Boolean, default: true },
       payrollReminders: { type: Boolean, default: true },
+      payRequests: { type: Boolean, default: true },
     },
 
     lastLoginAt: {

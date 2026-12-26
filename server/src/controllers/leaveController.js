@@ -1,7 +1,9 @@
-import Leave, { LEAVE_TYPES } from "../models/Leave.js";
+import fs from "fs/promises";
+import path from "path";
+import Attendance from "../models/Attendance.js";
+import Leave from "../models/Leave.js";
 import { HttpError, handle } from "../utils/http.js";
 import {
-  daysInclusive,
   isValidDate,
   isValidMonth,
   joiningDate,
@@ -9,7 +11,10 @@ import {
 } from "../utils/dates.js";
 import Employee from "../models/Employee.js";
 import { getPolicy } from "../models/Policy.js";
-import { findLeaveShortage, leaveBalance } from "../services/leaveBalance.js";
+import { leaveBalance } from "../services/leaveBalance.js";
+import { leaveDates } from "../services/leaveDays.js";
+import { createLeavePdf } from "../services/leavePdf.js";
+import { assertLeaveAvailable, requestLeave, sitesWithHR, waitsFor } from "../services/leaveRequest.js";
 import { assertLeaveUnlocked } from "../services/payrollLock.js";
 import {
   assertObjectId,
@@ -19,41 +24,6 @@ import {
   siteFilter,
   toEmployeeFilter,
 } from "../utils/scope.js";
-
-const monthName = (month) =>
-  new Date(`${month}-01T00:00:00Z`).toLocaleDateString("en-IN", {
-    month: "long",
-    year: "numeric",
-    timeZone: "UTC",
-  });
-
-// Refuses paid leave beyond the monthly allowance. A new request also counts
-// the requests still waiting; an approval counts only approved leave.
-const assertLeaveAvailable = async (employee, leave, statuses) => {
-  const [policy, others] = await Promise.all([
-    getPolicy(),
-    Leave.find({
-      employee: employee._id,
-      status: { $in: statuses },
-      ...(leave._id && { _id: { $ne: leave._id } }),
-      startDate: { $lte: `${leave.endDate.slice(0, 4)}-12-31` },
-      endDate: { $gte: `${leave.startDate.slice(0, 4)}-01-01` },
-    }).lean(),
-  ]);
-  const shortage = findLeaveShortage({
-    leave: { type: leave.type, startDate: leave.startDate, endDate: leave.endDate },
-    others,
-    joined: joiningDate(employee),
-    policy,
-  });
-  if (!shortage) return;
-
-  const { available, month } = shortage;
-  throw new HttpError(
-    409,
-    `${available === 0 ? "No paid leave is" : `Only ${available} day${available === 1 ? "" : "s"} of paid leave ${available === 1 ? "is" : "are"}`} available for ${monthName(month)}. Use unpaid leave for the rest.`
-  );
-};
 
 // Paid leave earned, taken and left for each employee, as of one month.
 export const getLeaveBalances = handle(async (req, res) => {
@@ -104,60 +74,67 @@ export const getLeaves = handle(async (req, res) => {
     filter.endDate = { $gte: req.query.date };
   }
 
-  const leaves = await Leave.find(filter)
-    .populate("requestedBy", "name role")
-    .populate("reviewedBy", "name role")
-    .sort({ createdAt: -1 });
+  const [leaves, sites] = await Promise.all([
+    Leave.find(filter)
+      .populate("requestedBy", "name role")
+      .populate("reviewedBy", "name role")
+      .sort({ createdAt: -1 })
+      .lean(),
+    sitesWithHR(),
+  ]);
 
-  res.json({ success: true, count: leaves.length, leaves });
+  res.json({
+    success: true,
+    count: leaves.length,
+    leaves: leaves.map((leave) => (leave.status === "PENDING" ? { ...leave, waitsFor: waitsFor(leave, sites) } : leave)),
+  });
 });
 
 export const createLeave = handle(async (req, res) => {
-  const { employee: id, type, startDate, endDate, reason } = req.body;
-  const employee = await findScopedEmployee(req.admin, id);
-
-  if (!LEAVE_TYPES.includes(type)) throw new HttpError(400, "Invalid leave type");
-  if (!isValidDate(startDate) || !isValidDate(endDate)) {
-    throw new HttpError(400, "Start and end dates are required");
-  }
-  if (endDate < startDate) {
-    throw new HttpError(400, "End date cannot be before the start date");
-  }
-  if (startDate < joiningDate(employee)) {
-    throw new HttpError(400, "Leave cannot start before the joining date");
-  }
-  if (typeof reason !== "string" || !reason.trim()) {
-    throw new HttpError(400, "Please enter a reason");
-  }
-
-  const overlap = await Leave.exists({
-    employee: employee._id,
-    status: { $in: ["PENDING", "APPROVED"] },
-    startDate: { $lte: endDate },
-    endDate: { $gte: startDate },
-  });
-  if (overlap) {
-    throw new HttpError(409, "This employee already has leave in that period");
-  }
-  await assertLeaveAvailable(employee, { type, startDate, endDate }, ["PENDING", "APPROVED"]);
-
-  const leave = await Leave.create({
-    ...employeeSnapshot(employee),
-    type,
-    startDate,
-    endDate,
-    days: daysInclusive(startDate, endDate),
-    reason,
-    requestedBy: req.admin._id,
-  });
-
+  const employee = await findScopedEmployee(req.admin, req.body.employee);
+  const leave = await requestLeave(employee, req.body, { requestedBy: req.admin._id });
   res.status(201).json({ success: true, message: "Leave request submitted", leave });
 });
 
+// Leave is often approved after the day. Days marked absent meanwhile become
+// leave, with the change kept in the attendance history.
+const correctAbsence = async (leave, admin) => {
+  if (leave.halfDay) return 0;
+  const records = await Attendance.find({
+    employee: leave.employee,
+    attendanceDate: { $in: leaveDates(leave) },
+    status: "ABSENT",
+  });
+  for (const record of records) {
+    record.editHistory.push({
+      previousStatus: record.status,
+      newStatus: "LEAVE",
+      previousCheckIn: record.checkIn,
+      previousCheckOut: record.checkOut,
+      editedBy: admin._id,
+      reason: "Leave approved",
+    });
+    record.markedBy ??= admin._id;
+    record.set({ source: "", status: "LEAVE", checkIn: "", checkOut: "", lastUpdatedBy: admin._id });
+    await record.save();
+  }
+  return records.length;
+};
+
+// HQ decides any request. Site HR decides what employees of their own site
+// asked for themselves, never what they entered on their own.
 export const reviewLeave = handle(async (req, res) => {
   assertObjectId(req.params.id);
+  const mayDecide = {
+    ...siteFilter(req.admin),
+    ...(!isHQ(req.admin) && { askedByEmployee: true }),
+    _id: req.params.id,
+  };
+  if (!isHQ(req.admin) && !(await Leave.exists(mayDecide))) {
+    throw new HttpError(403, "Only HQ can decide this request");
+  }
   const { status, remarks = "" } = req.body;
-  // HQ can approve a request that is over the allowance as unpaid leave.
+  // A request that is over the allowance can be approved as unpaid leave.
   const asUnpaid = status === "APPROVED" && req.body.asUnpaid === true;
 
   if (!["APPROVED", "REJECTED"].includes(status)) {
@@ -168,7 +145,7 @@ export const reviewLeave = handle(async (req, res) => {
   }
 
   if (status === "APPROVED") {
-    const pending = await Leave.findOne({ _id: req.params.id, status: "PENDING" });
+    const pending = await Leave.findOne({ ...mayDecide, status: "PENDING" });
     if (pending) {
       await assertLeaveUnlocked(pending);
       const employee = await Employee.findById(pending.employee);
@@ -178,7 +155,7 @@ export const reviewLeave = handle(async (req, res) => {
 
   // Matching on PENDING stops two admins reviewing the same request.
   const leave = await Leave.findOneAndUpdate(
-    { _id: req.params.id, status: "PENDING" },
+    { ...mayDecide, status: "PENDING" },
     {
       status,
       ...(asUnpaid && { type: "UNPAID" }),
@@ -186,20 +163,30 @@ export const reviewLeave = handle(async (req, res) => {
       reviewedBy: req.admin._id,
       reviewedAt: new Date(),
     },
-    { new: true, runValidators: true }
+    { returnDocument: "after", runValidators: true }
   );
   if (!leave) throw new HttpError(409, "This request is no longer pending");
 
-  res.json({ success: true, message: `Leave ${status.toLowerCase()}`, leave });
+  const corrected = status === "APPROVED" ? await correctAbsence(leave, req.admin) : 0;
+  res.json({
+    success: true,
+    message: `Leave ${status.toLowerCase()}${corrected ? `. ${corrected} day${corrected === 1 ? "" : "s"} marked absent now show${corrected === 1 ? "s" : ""} as leave.` : ""}`,
+    leave,
+  });
 });
 
 // Site HR can cancel pending requests; HQ can also cancel approved leave.
 export const cancelLeave = handle(async (req, res) => {
   assertObjectId(req.params.id);
+  const reason = String(req.body?.reason || "").trim();
+  if (reason.length > 500) throw new HttpError(400, "The reason is too long");
 
   if (isHQ(req.admin)) {
     const approved = await Leave.findOne({ _id: req.params.id, status: "APPROVED" });
-    if (approved) await assertLeaveUnlocked(approved);
+    if (approved) {
+      if (!reason) throw new HttpError(400, "Please give a reason for cancelling approved leave");
+      await assertLeaveUnlocked(approved);
+    }
   }
 
   const leave = await Leave.findOneAndUpdate(
@@ -208,10 +195,67 @@ export const cancelLeave = handle(async (req, res) => {
       _id: req.params.id,
       status: { $in: isHQ(req.admin) ? ["PENDING", "APPROVED"] : ["PENDING"] },
     },
-    { status: "CANCELLED" },
-    { new: true }
+    { status: "CANCELLED", cancelReason: reason, cancelledBy: req.admin._id },
+    { returnDocument: "after" }
   );
   if (!leave) throw new HttpError(409, "This request cannot be cancelled");
 
-  res.json({ success: true, message: "Leave cancelled", leave });
+  const marked = await Attendance.countDocuments({
+    employee: leave.employee,
+    attendanceDate: { $in: leaveDates(leave) },
+    status: "LEAVE",
+  });
+  res.json({
+    success: true,
+    message: `Leave cancelled${marked ? `. Attendance still shows leave on ${marked} day${marked === 1 ? "" : "s"}; correct it there.` : ""}`,
+    leave,
+  });
+});
+
+// ---- Proof, such as a medical certificate, and the printed application ----
+
+const findLeave = async (admin, id) => {
+  assertObjectId(id);
+  const leave = await Leave.findOne({ ...siteFilter(admin), _id: id })
+    .populate("requestedBy", "name")
+    .populate("reviewedBy", "name");
+  if (!leave) throw new HttpError(404, "Leave not found");
+  return leave;
+};
+
+export const uploadProof = handle(async (req, res) => {
+  if (!req.file) throw new HttpError(400, "Please choose a JPG, PNG or PDF file");
+  try {
+    const leave = await findLeave(req.admin, req.params.id);
+    if (!["PENDING", "APPROVED"].includes(leave.status)) {
+      throw new HttpError(409, "A document can be added only to waiting or approved leave");
+    }
+    const before = leave.proof?.path;
+    leave.proof = { path: req.file.path, name: req.file.originalname.slice(0, 200) };
+    await leave.save();
+    if (before) await fs.unlink(before).catch(() => {});
+    res.json({ success: true, message: "Document added", leave });
+  } catch (error) {
+    await fs.unlink(req.file.path).catch(() => {});
+    throw error;
+  }
+});
+
+export const downloadProof = handle(async (req, res) => {
+  const leave = await findLeave(req.admin, req.params.id);
+  if (!leave.proof?.path) throw new HttpError(404, "No document was added");
+  const file = path.resolve(leave.proof.path);
+  if (!(await fs.stat(file).catch(() => null))) throw new HttpError(404, "The file is missing on the server");
+  res.type(path.extname(file)).attachment(leave.proof.name).sendFile(file);
+});
+
+export const downloadLeave = handle(async (req, res) => {
+  const leave = await findLeave(req.admin, req.params.id);
+  const employee = await Employee.findById(leave.employee).select("employmentDetails.designation").lean();
+  const pdf = await createLeavePdf({
+    ...leave.toObject(),
+    designation: employee?.employmentDetails?.designation || "",
+  });
+  const safeId = leave.employeeId.replace(/[^\w-]/g, "_");
+  res.type("pdf").attachment(`Leave-${safeId}-${leave.startDate}.pdf`).send(pdf);
 });

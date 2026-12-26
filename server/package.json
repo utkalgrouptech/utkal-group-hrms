@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "start": "node src/server.js",
-    "dev": "nodemon src/server.js",
+    "dev": "node --watch src/server.js",
     "test-data:add": "node scripts/test-data.mjs add",
     "test-data:remove": "node scripts/test-data.mjs remove",
     "test-data:save": "node scripts/test-data.mjs save",
@@ -18,11 +18,8 @@
     "dotenv": "^16.4.5",
     "express": "^4.21.0",
     "jsonwebtoken": "^9.0.2",
-    "mongoose": "^8.7.0",
+    "mongoose": "^9.13.6",
     "multer": "^2.5.0",
     "pdfmake": "^0.3.16"
-  },
-  "devDependencies": {
-    "nodemon": "^3.1.7"
   }
 }

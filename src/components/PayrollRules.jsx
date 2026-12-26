@@ -22,6 +22,11 @@ export default function PayrollRules() {
       ["Employee share", rate(rules.esiRate)],
       ["Employer share", rate(rules.esiEmployerRate)],
       ["Only for a monthly gross up to", inr(rules.esiGrossLimit)],
+      ["Taken from overtime pay too", rules.esiOnOvertime ? "Yes" : "No, ask your accountant"],
+    ]],
+    ["Limits on deductions", [
+      ["All deductions together, of the wages of a month", rate(rules.deductionLimit)],
+      ["Fines, of the wages of a month", rate(rules.fineLimit)],
     ]],
   ];
 
@@ -32,7 +37,7 @@ export default function PayrollRules() {
         These rates are set by law. Ask your accountant to confirm them before you file. To change one, ask the person who looks after this app.
       </Notice>
       {groups?.map(([title, rows]) => (
-        <Panel key={title} title={title} subtitle="Used when payslips are made. PF and ESI are switched on for each person in Salary setup.">
+        <Panel key={title} title={title} subtitle={title === "Limits on deductions" ? "Fines, advances and losses beyond the first limit wait for the next payslip. A fine above the second one shows a warning." : "Used when payslips are made. PF and ESI are switched on for each person in Salary setup."}>
           <dl className="divide-y divide-ink-100 border-t border-ink-100 text-sm dark:divide-ink-800 dark:border-ink-800">
             {rows.map(([label, value]) => (
               <div key={label} className="flex justify-between gap-4 py-3">

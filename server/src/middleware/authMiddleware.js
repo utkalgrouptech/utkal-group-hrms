@@ -1,6 +1,7 @@
 import mongoose from "mongoose";
 import jwt from "jsonwebtoken";
 import Admin from "../models/Admin.js";
+import { accountsMayUse } from "./accountsAccess.js";
 
 const authMiddleware = async (req, res, next) => {
   try {
@@ -46,6 +47,13 @@ const admin = await Admin.findById(decoded.id).select("-password");
 
     // Attach admin details to request
     req.admin = admin;
+
+    if (admin.role === "ACCOUNTS" && !accountsMayUse(req)) {
+      return res.status(403).json({
+        success: false,
+        message: "Accounts logins cannot use this part of the HRMS",
+      });
+    }
 
     next();
   } catch (error) {

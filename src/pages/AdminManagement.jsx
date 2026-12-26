@@ -52,7 +52,8 @@ export default function AdminManagement() {
   const [message, setMessage] = useState(null); // { type, text }
 
   const active = admins.filter((admin) => admin.isActive);
-  const headOffice = active.filter((admin) => admin.role !== "HR").length;
+  const headOffice = active.filter((admin) => ["SUPER_ADMIN", "ADMIN"].includes(admin.role)).length;
+  const accounts = active.filter((admin) => admin.role === "ACCOUNTS").length;
   const idle = admins.filter(unused).length;
   const disabled = admins.length - active.length;
   const onTime = insights?.onTime || [];
@@ -104,7 +105,7 @@ export default function AdminManagement() {
 
   return (
     <div className="space-y-5">
-      <PageHeader title="Admin Management" subtitle="Logins for Head Office and Site HR.">
+      <PageHeader title="Admin Management" subtitle="Logins for Head Office, Accounts and Site HR.">
         <button type="button" className="btn-primary" onClick={() => open({})}>
           <Icon name="plus" size={16} /> Create login
         </button>
@@ -114,7 +115,7 @@ export default function AdminManagement() {
       <Notice type={message?.type}>{message?.text}</Notice>
 
       <div className="grid grid-cols-2 gap-4 xl:grid-cols-4">
-        <StatCard label="Logins" value={data && active.length} note={data && `${headOffice} Head Office, ${active.length - headOffice} Site HR`} icon="user-cog" />
+        <StatCard label="Logins" value={data && active.length} note={data && [`${headOffice} Head Office`, accounts && `${accounts} Accounts`, `${active.length - headOffice - accounts} Site HR`].filter(Boolean).join(", ")} icon="user-cog" />
         <StatCard label="Sites without a login" value={insights && uncovered.length} note={insights && (uncovered.length ? "No Site HR marks attendance" : "Every site has one")} tone={uncovered.length ? "bad" : "good"} icon="alert" />
         <StatCard label="Not used in 30 days" value={data && idle} note={idle ? "Check if still needed" : "None"} tone={idle ? "warn" : undefined} icon="clock" />
         <StatCard label="Disabled" value={data && disabled} note="Cannot sign in" icon="x" />
@@ -172,6 +173,7 @@ export default function AdminManagement() {
           <FormField label="Role" className="w-[140px]" value={role} onChange={filter(setRole)}>
             <option value="">All roles</option>
             <option value="ADMIN">HQ Admin</option>
+            <option value="ACCOUNTS">Accounts</option>
             <option value="HR">Site HR</option>
           </FormField>
           <FormField label="Status" className="w-[170px]" value={status} onChange={filter(setStatus)}>

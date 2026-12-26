@@ -11,7 +11,7 @@ import Notice from "./ui/Notice";
  * @param account   what to start from; with an _id it is changed
  * @param sites     [{ company, clientSite }], offered while typing. Site HR sees
  *                  only employees whose site is spelled exactly the same.
- * @param canAddHQ  only a Super Admin creates HQ logins
+ * @param canAddHQ  only a Super Admin creates HQ and Accounts logins
  */
 export default function AccountDialog({ account, sites, canAddHQ, onClose, onDone }) {
   const editing = Boolean(account._id);
@@ -80,6 +80,7 @@ export default function AccountDialog({ account, sites, canAddHQ, onClose, onDon
             <FormField label="Role" value={form.role} onChange={(event) => setForm({ ...form, role: event.target.value, assignedCompany: "", assignedSite: "" })}>
               <option value="HR">Site HR</option>
               {canAddHQ && <option value="ADMIN">HQ Admin</option>}
+              {canAddHQ && <option value="ACCOUNTS">Accounts</option>}
             </FormField>
           )}
           <div className="relative">
@@ -110,6 +111,12 @@ export default function AccountDialog({ account, sites, canAddHQ, onClose, onDon
             </>
           )}
         </div>
+        {form.role === "ACCOUNTS" && (
+          <p className="text-sm text-ink-600 dark:text-ink-300">
+            Accounts sees whom to pay, payslips, bank, PF and ESI details, overtime and deductions of every company, and can
+            mark payments as paid. Accounts cannot open employee files or change salaries or bank details.
+          </p>
+        )}
         {isHR && site && form.assignedCompany && !known.includes(site) && (
           <Notice type="warning">No employee or login of this company uses this site name yet. Check the spelling.</Notice>
         )}

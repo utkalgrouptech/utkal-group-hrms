@@ -1,19 +1,25 @@
 import { useEffect, useState } from "react";
 import api from "../api/axios";
+import { HQ_ROLES, ROLES } from "../context/AuthContext";
 import useApi from "../hooks/useApi";
 import { errorMessage } from "../utils/format";
 import Notice from "./ui/Notice";
 import Panel from "./ui/Panel";
 import Switch from "./ui/Switch";
 
-const choices = (isHQ) => [
+const allChoices = (isHQ) => [
   ["applications", "Joining applications", isHQ ? "Applications waiting for verification" : "Applications HQ sent back for correction"],
   ["leaveRequests", "Leave", isHQ ? "Leave requests waiting for your decision" : "Your leave requests that HQ decided this week"],
   ["attendanceAlerts", "Attendance", "Attendance not marked today or yesterday, and missing check-out times"],
   ["payrollReminders", "Payroll", isHQ ? "Draft and unpaid payslips, and unfinished settlements" : "New payslips for your site"],
+  ["payRequests", "Overtime and deductions", isHQ ? "Overtime, fines and advances waiting for your decision" : "Overtime and deductions that HQ decided this week"],
 ];
+const choices = (role) =>
+  role === ROLES.ACCOUNTS
+    ? [["payrollReminders", "Payments", "Salaries and settlements that are ready to be paid"]]
+    : allChoices(HQ_ROLES.includes(role));
 
-export default function NotificationSettings({ isHQ }) {
+export default function NotificationSettings({ role }) {
   const { data, error: loadError } = useApi("/notifications");
   const [values, setValues] = useState(null);
   const [saving, setSaving] = useState(false);
@@ -42,7 +48,7 @@ export default function NotificationSettings({ isHQ }) {
       <Notice>{loadError || error}</Notice>
       {values && (
         <div className="space-y-5">
-          {choices(isHQ).map(([key, label, detail]) => (
+          {choices(role).map(([key, label, detail]) => (
             <Switch key={key} label={label} detail={detail} checked={values[key]} disabled={saving} onChange={() => toggle(key)} />
           ))}
         </div>

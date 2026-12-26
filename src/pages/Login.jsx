@@ -89,24 +89,28 @@ export default function Login() {
 
           <form onSubmit={handleSubmit} className="card space-y-5 p-6">
             <div>
-              <label className="label">Email Address</label>
+              <label className="label" htmlFor="login-name">Email or employee ID</label>
 
               <input
+                id="login-name"
                 className="input"
-                type="email"
+                type="text"
+                autoCapitalize="none"
+                spellCheck={false}
                 autoComplete="username"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                placeholder="Enter your registered email"
+                placeholder="Enter your email or employee ID"
                 required
               />
             </div>
 
             <div>
-              <label className="label">Password</label>
+              <label className="label" htmlFor="login-password">Password</label>
 
               <div className="relative">
                 <input
+                  id="login-password"
                   className="input pr-16"
                   type={showPassword ? "text" : "password"}
                   autoComplete="current-password"
@@ -138,7 +142,7 @@ export default function Login() {
           </form>
 
           <p className="mt-5 text-center text-xs text-ink-400">
-            Utkal Group HRMS · Secure Administrator Login
+            Employees: your Site HR gives you the ID and password. HR, HQ and Accounts: use your email.
           </p>
         </div>
       </div>

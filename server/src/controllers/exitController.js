@@ -1,11 +1,14 @@
 // Exits and final settlements. HQ only.
 import Attendance from "../models/Attendance.js";
+import Deduction from "../models/Deduction.js";
+import Duty from "../models/Duty.js";
 import Employee from "../models/Employee.js";
 import Exit, { CLEARANCE, EXIT_TYPES, PAYMENTS, RECOVERIES } from "../models/Exit.js";
 import Leave from "../models/Leave.js";
 import Payslip from "../models/Payslip.js";
 import { getPolicy } from "../models/Policy.js";
 import Salary from "../models/Salary.js";
+import { stillOwed } from "../services/deductionService.js";
 import { addHistory } from "../services/employeeHistory.js";
 import {
   closeDueExits,
@@ -16,8 +19,9 @@ import {
 import { leaveBalance } from "../services/leaveBalance.js";
 import { createSettlementPdf } from "../services/settlementPdf.js";
 import { HttpError, handle } from "../utils/http.js";
+import { readPayment } from "../utils/payment.js";
 import { isValidDate, joiningDate, todayIST } from "../utils/dates.js";
-import { assertObjectId, employeeSnapshot, siteFilter, toEmployeeFilter } from "../utils/scope.js";
+import { assertObjectId, employeeSnapshot, isHQ, siteFilter, toEmployeeFilter } from "../utils/scope.js";
 
 const showDate = (day) => day.split("-").reverse().join("-");
 const typeLabel = (type) =>
@@ -42,10 +46,11 @@ const settlementFacts = async (exit) => {
   const year = exit.lastWorkingDay.slice(0, 4);
   const lastMonth = exit.lastWorkingDay.slice(0, 7);
 
-  const [slips, lastSlip, salary, leaves, policy] = await Promise.all([
+  const [slips, lastSlip, salary, owed, leaves, policy] = await Promise.all([
     exit.status === "OPEN" ? unpaidSlips(exit) : [],
     Payslip.exists({ employee: exit.employee, month: lastMonth }),
     Salary.findOne({ employee: exit.employee }).lean(),
+    exit.status === "OPEN" ? stillOwed(exit.employee) : [],
     Leave.find({
       employee: exit.employee,
       status: { $in: ["PENDING", "APPROVED"] },
@@ -81,6 +86,8 @@ const settlementFacts = async (exit) => {
     ),
     service,
     basic: salary?.basic || 0,
+    // Advances, fines and the like not taken from a salary yet
+    owed,
     // The usual gratuity sum: 15 days of basic pay out of 26 for each year.
     gratuityGuide:
       service.years >= 5 && salary ? Math.round((salary.basic * 15 * service.rounded) / 26) : 0,
@@ -186,6 +193,7 @@ export const recordExit = handle(async (req, res) => {
     note: `${typeLabel(type)}: ${reason.trim()}`,
   });
   await employee.save();
+  await Duty.deleteMany({ employee: id, date: { $gt: lastWorkingDay } });
   await closeDueExits();
 
   res.status(201).json({ success: true, message: "Exit recorded", exit });
@@ -243,6 +251,11 @@ const settle = async (exit, admin) => {
     { _id: { $in: slips.map((slip) => slip._id) }, status: "FINALIZED" },
     { exit: exit._id }
   );
+  // Whatever was still to be taken is settled here.
+  await Deduction.updateMany(
+    { employee: exit.employee, status: "APPROVED" },
+    { status: "CLOSED", exit: exit._id }
+  );
   await Employee.updateOne(
     { _id: exit.employee, isActive: true },
     {
@@ -270,6 +283,9 @@ export const setExitStatus = handle(async (req, res) => {
   const exit = await findExit(req.params.id);
   const { status } = req.body;
   const move = `${exit.status}>${status}`;
+  if (!isHQ(req.admin) && status !== "PAID") {
+    throw new HttpError(403, "Accounts can only mark a settlement as paid");
+  }
 
   if (move === "OPEN>SETTLED") {
     await settle(exit, req.admin);
@@ -277,12 +293,14 @@ export const setExitStatus = handle(async (req, res) => {
     exit.set({ status: "OPEN", salaries: [], salaryDue: 0, netAmount: 0, settledBy: null, settledAt: null });
     await exit.save();
     await Payslip.updateMany({ exit: exit._id, status: "FINALIZED" }, { exit: null });
+    await Deduction.updateMany({ exit: exit._id, status: "CLOSED" }, { status: "APPROVED", exit: null });
   } else if (move === "SETTLED>PAID") {
-    exit.set({ status: "PAID", paidAt: new Date() });
+    const payment = readPayment(req);
+    exit.set({ status: "PAID", ...payment });
     await exit.save();
     await Payslip.updateMany(
       { exit: exit._id, status: "FINALIZED" },
-      { status: "PAID", paidAt: exit.paidAt }
+      { status: "PAID", ...payment }
     );
   } else if (move === "OPEN>CANCELLED") {
     await cancel(exit, req.admin);
@@ -302,6 +320,7 @@ export const setExitStatus = handle(async (req, res) => {
 export const downloadSettlement = handle(async (req, res) => {
   const exit = await findExit(req.params.id);
   if (exit.status === "CANCELLED") throw new HttpError(409, "This exit was cancelled");
+  if (exit.status === "OPEN" && !isHQ(req.admin)) throw new HttpError(409, "HQ has not finished this settlement yet");
 
   const pdf = await createSettlementPdf(exit.toObject(), await settlementFacts(exit));
   const safeId = exit.employeeId.replace(/[^\w-]/g, "_");

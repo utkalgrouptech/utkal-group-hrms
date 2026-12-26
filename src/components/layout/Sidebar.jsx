@@ -1,7 +1,7 @@
 
 import { useState } from "react";
 import { NavLink, useLocation } from "react-router-dom";
-import { ROLES } from "../../context/AuthContext";
+import { HQ_ROLES as HQ, ROLES } from "../../context/AuthContext";
 import Icon from "../ui/Icon";
 import logoOnNavy from "../../assets/utkal-group-logo-dark.png";
 
@@ -63,72 +63,35 @@ const EMPLOYEE_ITEMS = [
   },
 ];
 
-const NAV_ITEMS = [
-  {
-    section: "WORKSPACE",
-    items: [
-      {
-        to: "/",
-        label: "Dashboard",
-        icon: "grid",
-        roles: [ROLES.SUPER_ADMIN, ROLES.ADMIN, ROLES.HR],
-      },
-      {
-        to: "/document-verification",
-        label: "Document Verification",
-        icon: "clipboard-check",
-        roles: [ROLES.SUPER_ADMIN, ROLES.ADMIN],
-      },
-      {
-        to: "/admin-management",
-        label: "Admin Management",
-        icon: "user-cog",
-        roles: [ROLES.SUPER_ADMIN, ROLES.ADMIN],
-      },
-      {
-        to: "/attendance",
-        label: "Attendance",
-        icon: "clock",
-        roles: [ROLES.SUPER_ADMIN, ROLES.ADMIN, ROLES.HR],
-      },
-      {
-        to: "/reports",
-        label: "Attendance Reports",
-        icon: "chart",
-        roles: [ROLES.SUPER_ADMIN, ROLES.ADMIN, ROLES.HR],
-      },
-      {
-        to: "/leaves",
-        label: "Leaves",
-        icon: "calendar",
-        roles: [ROLES.SUPER_ADMIN, ROLES.ADMIN, ROLES.HR],
-      },
-      {
-        to: "/tasks",
-        label: "Tasks",
-        icon: "list",
-        roles: [ROLES.SUPER_ADMIN, ROLES.ADMIN, ROLES.HR],
-      },
-      {
-        to: "/payroll",
-        label: "Payroll",
-        icon: "wallet",
-        roles: [ROLES.SUPER_ADMIN, ROLES.ADMIN, ROLES.HR],
-      },
-      {
-        to: "/exits",
-        label: "Exits & Settlement",
-        icon: "exit",
-        roles: [ROLES.SUPER_ADMIN, ROLES.ADMIN],
-      },
-      {
-        to: "/settings",
-        label: "Settings",
-        icon: "sliders",
-        roles: [ROLES.SUPER_ADMIN, ROLES.ADMIN, ROLES.HR],
-      },
-    ],
-  },
+
+const HR_AND_HQ = [...HQ, ROLES.HR];
+const EVERYONE = [...HR_AND_HQ, ROLES.ACCOUNTS];
+
+// [heading, [[path, name, icon, who sees it]]]
+const NAV_GROUPS = [
+  ["WORKSPACE", [
+    ["/document-verification", "Document Verification", "clipboard-check", HQ],
+    ["/tasks", "Tasks", "list", HR_AND_HQ],
+  ]],
+  ["DUTY AND TIME", [
+    ["/duties", "Duty Schedule", "roster", HR_AND_HQ],
+    ["/attendance", "Attendance", "clock", HR_AND_HQ],
+    ["/machines", "Punch Machines", "machine", HR_AND_HQ],
+    ["/reports", "Attendance Reports", "chart", HR_AND_HQ],
+    ["/leaves", "Leaves", "calendar", HR_AND_HQ],
+    ["/overtime", "Overtime", "overtime", HR_AND_HQ],
+  ]],
+  ["PAY", [
+    ["/to-pay", "Whom to Pay", "bank", HQ],
+    ["/payroll", "Payroll", "wallet", EVERYONE],
+    ["/overtime", "Overtime", "overtime", [ROLES.ACCOUNTS]],
+    ["/deductions", "Fines & Deductions", "minus", EVERYONE],
+    ["/exits", "Exits & Settlement", "exit", HQ],
+  ]],
+  ["SETUP", [
+    ["/admin-management", "Admin Management", "user-cog", HQ],
+    ["/settings", "Settings", "sliders", EVERYONE],
+  ]],
 ];
 
 export default function Sidebar({ role, open, onClose }) {
@@ -172,6 +135,72 @@ export default function Sidebar({ role, open, onClose }) {
         : "text-white/70 hover:bg-white/10 hover:text-white"
     }`;
 
+  const accounts = role === ROLES.ACCOUNTS;
+
+  const link = ([to, label, icon]) => (
+    <NavLink key={to} to={to} end={to === "/"} onClick={onClose} className={({ isActive }) => linkClass(isActive)}>
+      {({ isActive }) => (
+        <>
+          <Icon name={icon} />
+          <span>{label}</span>
+          {isActive && <span className="ml-auto h-2 w-2 shrink-0 rounded-full bg-accent-orange" />}
+        </>
+      )}
+    </NavLink>
+  );
+
+  const employeeMenu = (
+    <div>
+      <button
+        type="button"
+        aria-expanded={employeeMenuOpen}
+        onClick={() => setEmployeeMenuOpen((prev) => !prev)}
+        className={linkClass(isEmployeeSection && !employeeMenuOpen) + " w-full"}
+      >
+        <Icon name="users" />
+        <span className="flex-1 text-left">
+          Employee Management
+        </span>
+        <svg
+          className={`h-4 w-4 transition-transform ${
+            employeeMenuOpen ? "rotate-180" : ""
+          }`}
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2"
+        >
+          <path d="m6 9 6 6 6-6" />
+        </svg>
+      </button>
+
+      {employeeMenuOpen && (
+        <div className="ml-3 mt-1 space-y-1 border-l border-white/20 pl-2">
+          {visibleEmployeeItems.map((item) => {
+            const active = isEmployeeItemActive(item);
+
+            return (
+              <NavLink
+                key={item.to}
+                to={item.to}
+                onClick={onClose}
+                className={subLinkClass(active)}
+              >
+                <Icon name={item.icon} size={16} />
+
+                <span>{item.label}</span>
+
+                {active && (
+                  <span className="ml-auto h-2 w-2 shrink-0 rounded-full bg-accent-orange" />
+                )}
+              </NavLink>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+
   return (
     <>
       {open && (
@@ -195,104 +224,21 @@ export default function Sidebar({ role, open, onClose }) {
         </div>
 
         <nav className="flex-1 overflow-y-auto px-3 pb-6 pt-2 [scrollbar-color:rgba(255,255,255,0.25)_transparent]">
-          <div>
-            <p className="mb-3 px-3 text-[10px] font-semibold tracking-[1.5px] text-white/60">
-              WORKSPACE
-            </p>
-
-            <div className="space-y-1">
-              <NavLink
-                to="/"
-                end
-                onClick={onClose}
-                className={({ isActive }) => linkClass(isActive)}
-              >
-                {({ isActive }) => (
-                  <>
-                    <Icon name="grid" />
-                    <span>Dashboard</span>
-                    {isActive && (
-                      <span className="ml-auto h-2 w-2 shrink-0 rounded-full bg-accent-orange" />
-                    )}
-                  </>
-                )}
-              </NavLink>
-
-              {/* Employee Management */}
-              <div>
-                <button
-                  type="button"
-                  aria-expanded={employeeMenuOpen}
-                  onClick={() => setEmployeeMenuOpen((prev) => !prev)}
-                  className={linkClass(isEmployeeSection && !employeeMenuOpen) + " w-full"}
-                >
-                  <Icon name="users" />
-                  <span className="flex-1 text-left">
-                    Employee Management
-                  </span>
-                  <svg
-                    className={`h-4 w-4 transition-transform ${
-                      employeeMenuOpen ? "rotate-180" : ""
-                    }`}
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="2"
-                  >
-                    <path d="m6 9 6 6 6-6" />
-                  </svg>
-                </button>
-
-                {employeeMenuOpen && (
-                  <div className="ml-3 mt-1 space-y-1 border-l border-white/20 pl-2">
-                    {visibleEmployeeItems.map((item) => {
-                      const active = isEmployeeItemActive(item);
-
-                      return (
-                        <NavLink
-                          key={item.to}
-                          to={item.to}
-                          onClick={onClose}
-                          className={subLinkClass(active)}
-                        >
-                          <Icon name={item.icon} size={16} />
-
-                          <span>{item.label}</span>
-
-                          {active && (
-                            <span className="ml-auto h-2 w-2 shrink-0 rounded-full bg-accent-orange" />
-                          )}
-                        </NavLink>
-                      );
-                    })}
-                  </div>
-                )}
+          {NAV_GROUPS.map(([heading, items]) => {
+            const shown = items.filter(([, , , roles]) => roles.includes(role));
+            const first = heading === "WORKSPACE";
+            if (!shown.length && !first) return null;
+            return (
+              <div key={heading} className="mb-5">
+                <p className="mb-2 px-3 text-[10px] font-semibold tracking-[1.5px] text-white/60">{heading}</p>
+                <div className="space-y-1">
+                  {first && link(["/", accounts ? "Whom to Pay" : "Dashboard", accounts ? "bank" : "grid"])}
+                  {first && !accounts && employeeMenu}
+                  {shown.map(link)}
+                </div>
               </div>
-
-              {NAV_ITEMS[0].items
-  .filter(
-    (item) => item.to !== "/" && item.roles.includes(role)
-  )
-  .map((item) => (
-    <NavLink
-      key={item.to}
-      to={item.to}
-      onClick={onClose}
-      className={({ isActive }) => linkClass(isActive)}
-    >
-      {({ isActive }) => (
-        <>
-          <Icon name={item.icon} />
-          <span>{item.label}</span>
-          {isActive && (
-            <span className="ml-auto h-2 w-2 shrink-0 rounded-full bg-accent-orange" />
-          )}
-        </>
-      )}
-    </NavLink>
-  ))}
-            </div>
-          </div>
+            );
+          })}
         </nav>
 
         <div className="shrink-0 border-t border-white/15 px-6 py-4">

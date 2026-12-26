@@ -1,16 +1,15 @@
-import { daysInMonth, daysInclusive } from "../utils/dates.js";
+import { daysInMonth } from "../utils/dates.js";
+import { leaveDaysBetween } from "./leaveDays.js";
 
 const MONTHS = Array.from({ length: 12 }, (_, index) => index);
 const monthKey = (year, index) => `${year}-${String(index + 1).padStart(2, "0")}`;
 
 // Days of each leave that fall in one month.
 const daysIn = (leaves, month) =>
-  leaves.reduce((total, leave) => {
-    const start = leave.startDate > `${month}-01` ? leave.startDate : `${month}-01`;
-    const last = `${month}-${daysInMonth(month)}`;
-    const end = leave.endDate < last ? leave.endDate : last;
-    return start <= end ? total + daysInclusive(start, end) : total;
-  }, 0);
+  leaves.reduce(
+    (total, leave) => total + leaveDaysBetween(leave, `${month}-01`, `${month}-${daysInMonth(month)}`),
+    0
+  );
 
 /**
  * Paid leave of one employee as it stands in `month`.
@@ -24,7 +23,10 @@ const daysIn = (leaves, month) =>
  */
 export const leaveBalance = ({ joined = "", left = "", leaves, month, policy }) => {
   const year = Number(month.slice(0, 4));
-  const paid = leaves.filter((leave) => leave.type !== "UNPAID");
+  // Leave of an earlier or later service of someone who joined again is not counted.
+  const paid = leaves.filter(
+    (leave) => leave.type !== "UNPAID" && leave.endDate >= joined && (!left || leave.startDate <= left)
+  );
   const approved = paid.filter((leave) => leave.status === "APPROVED");
 
   const earnedIn = (key) =>

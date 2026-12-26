@@ -14,7 +14,10 @@ import { HttpError, handle } from "../utils/http.js";
 import { joiningKitFileName } from "../utils/joiningKitName.js";
 import Exit from "../models/Exit.js";
 import { addHistory } from "../services/employeeHistory.js";
-import { todayIST } from "../utils/dates.js";
+import Payslip from "../models/Payslip.js";
+import { leavingDate } from "../services/analytics.js";
+import { isValidDate, joiningDate } from "../utils/dates.js";
+import { assertObjectId, isHQ } from "../utils/scope.js";
 import EmployeeCodeConfig from "../models/EmployeeCodeConfig.js";
 import { formatEmployeeCode } from "../services/employeeCodeService.js";
 import {
@@ -573,77 +576,80 @@ export const deactivateEmployee = async (req, res) => {
 
 
 
-export const activateEmployee = async (req, res) => {
-  try {
-    const { id } = req.params;
+const showDay = (day) => day.split("-").reverse().join("-");
 
-    // Only HQ Admin and Super Admin can activate employees
-    if (!["SUPER_ADMIN", "ADMIN"].includes(req.admin?.role)) {
-      return res.status(403).json({
-        success: false,
-        message: "Only HQ Admin or Super Admin can activate employees",
-      });
-    }
-
-    if (!mongoose.isValidObjectId(id)) {
-      return res.status(400).json({
-        success: false,
-        message: "Invalid employee ID",
-      });
-    }
-
-    const employee = await Employee.findOne({
-      _id: id,
-      ...(req.employeeScope || {}),
-    });
-
-    if (!employee) {
-      return res.status(404).json({
-        success: false,
-        message: "Employee not found",
-      });
-    }
-
-    if (employee.isActive) {
-      return res.status(400).json({
-        success: false,
-        message: "Employee is already active",
-      });
-    }
-
-    const exits = await Exit.find({
-      employee: id,
-      status: { $in: ["OPEN", "SETTLED", "PAID"] },
-    }).select("status");
-    if (exits.some((exit) => exit.status !== "PAID")) {
-      return res.status(409).json({
-        success: false,
-        message: "This employee's exit is recorded. Cancel it in Exits & Settlement first.",
-      });
-    }
-    if (exits.length) addHistory(employee, req.admin, { type: "REJOINED", date: todayIST() });
-
-    employee.isActive = true;
-    employee.deactivatedAt = null;
-    employee.deactivatedBy = null;
-
-    await employee.save();
-
-    return res.status(200).json({
-      success: true,
-      message: "Employee activated successfully",
-      employee,
-    });
-
-  } catch (error) {
-    console.error("Activate Employee Error:", error.message);
-
-    return res.status(500).json({
-      success: false,
-      message: "Failed to activate employee",
-    });
+// Someone who left and comes back starts a new service with a new joining date.
+// The earlier dates are kept, so past attendance and pay stay right.
+const startNewService = async (employee, joined, left, admin) => {
+  if (!isValidDate(joined)) throw new HttpError(400, "Please enter the new joining date");
+  if (left && joined <= left) {
+    throw new HttpError(400, `They worked here until ${showDay(left)}. The new joining date must be after that.`);
   }
+  const before = joiningDate(employee);
+  if (joined <= before) {
+    throw new HttpError(400, `The new joining date must be after the earlier one (${showDay(before)})`);
+  }
+  const closedMonth = await Payslip.exists({
+    employee: employee._id,
+    month: joined.slice(0, 7),
+    status: { $in: ["FINALIZED", "PAID"] },
+  });
+  if (closedMonth) {
+    throw new HttpError(409, "The payslip of that month is already final. Choose a joining date in a later month.");
+  }
+
+  employee.earlierService.push({ joined: before, left });
+  employee.personalDetails.dateOfJoining = new Date(`${joined}T00:00:00.000Z`);
+  // Age, the date itself, and whether they are registered a second time
+  const problem = await findApplicationProblem(employee);
+  if (problem) throw new HttpError(400, problem);
+
+  addHistory(employee, admin, {
+    type: "REJOINED",
+    date: joined,
+    changes: [{ label: "Joining date", from: showDay(before), to: showDay(joined) }],
+    note: left ? `Earlier service ended on ${showDay(left)}` : "",
+  });
 };
+
+export const activateEmployee = handle(async (req, res) => {
+  const { id } = req.params;
+  if (!isHQ(req.admin)) throw new HttpError(403, "Only HQ Admin or Super Admin can activate employees");
+  assertObjectId(id);
+
+  const employee = await Employee.findOne({ _id: id, ...(req.employeeScope || {}) });
+  if (!employee) throw new HttpError(404, "Employee not found");
+  if (employee.isActive) throw new HttpError(400, "Employee is already active");
+
+  const exits = await Exit.find({ employee: id, status: { $in: ["OPEN", "SETTLED", "PAID"] } })
+    .select("status lastWorkingDay")
+    .sort({ lastWorkingDay: -1 });
+  if (exits.some((exit) => exit.status !== "PAID")) {
+    throw new HttpError(409, "This employee's exit is recorded. Cancel it in Exits & Settlement first.");
+  }
+
+  // An exit already followed by a new service does not count again.
+  const counted = employee.earlierService.at(-1)?.left || "";
+  const lastExit = exits.find((exit) => exit.lastWorkingDay > counted);
+  const joined = req.body?.joiningDate;
+  if (joined || lastExit) {
+    if (employee.status !== "APPROVED") throw new HttpError(409, "Only an approved employee can join again");
+    await startNewService(employee, joined, lastExit?.lastWorkingDay || leavingDate(employee), req.admin);
+  }
+
+  employee.isActive = true;
+  employee.deactivatedAt = null;
+  employee.deactivatedBy = null;
+  await employee.save();
+
+  res.json({
+    success: true,
+    message: joined
+      ? `${employee.personalDetails.name} is active again and joins on ${showDay(joined)}. Please check the site, salary and bank details.`
+      : "Employee activated successfully",
+    employee,
+  });
+});
 
 
 
@@ -1084,7 +1090,7 @@ export const approveEmployee = async (req, res) => {
         const config = await EmployeeCodeConfig.findOneAndUpdate(
           { company, isActive: true },
           { $inc: { nextNumber: 1 } },
-          { new: false, runValidators: true }
+          { returnDocument: "before", runValidators: true }
         );
 
         if (!config) {
@@ -1706,7 +1712,7 @@ export const updateJoiningChecklist = handle(async (req, res) => {
         answers.map(([key, answer]) => [`joiningChecklist.${key}`, answer])
       ),
     },
-    { new: true }
+    { returnDocument: "after" }
   );
 
   if (!employee) {

@@ -1,9 +1,11 @@
 import { useState } from "react";
+import { Link, useSearchParams } from "react-router-dom";
 import api from "../api/axios";
 import ChartCard from "../components/charts/ChartCard";
 import ColumnChart from "../components/charts/ColumnChart";
 import RankedBars from "../components/charts/RankedBars";
 import { shortRupees } from "../components/charts/chartTheme";
+import MarkPaid, { MODES } from "../components/MarkPaid";
 import PayAccounts from "../components/PayAccounts";
 import PayrollExport from "../components/PayrollExport";
 import PayrollSteps from "../components/PayrollSteps";
@@ -19,9 +21,10 @@ import Person from "../components/ui/Person";
 import Pill from "../components/ui/Pill";
 import StatCard from "../components/ui/StatCard";
 import Tabs from "../components/ui/Tabs";
-import { ROLES, useAuth } from "../context/AuthContext";
+import { ROLES, isHQ as checkHQ, useAuth } from "../context/AuthContext";
 import { companyName } from "../data/companies";
 import useApi from "../hooks/useApi";
+import useWhatsApp from "../hooks/useWhatsApp";
 import { downloadFile } from "../utils/download";
 import { currentMonth, errorMessage, fullMonth, inr, plural, shortMonth, topRows } from "../utils/format";
 
@@ -51,34 +54,36 @@ const matches = (row, search) =>
 
 export default function Payroll() {
   const { user } = useAuth();
-  const isHQ = user.role !== ROLES.HR;
-  const [tab, setTab] = useState("payslips");
+  const isHQ = checkHQ(user);
+  const isAccounts = user.role === ROLES.ACCOUNTS;
+  const [params] = useSearchParams();
+  const [tab, setTab] = useState(params.get("tab") === "accounts" && user.role !== ROLES.HR ? "accounts" : "payslips");
   const [company, setCompany] = useState("");
   const [month, setMonth] = useState(currentMonth());
 
   return (
     <div className="space-y-5">
-      <PageHeader title="Payroll" subtitle={isHQ ? "Make, check and pay the salaries of a month." : "Finalized payslips for your site."}>
-        {isHQ && (
+      <PageHeader title="Payroll" subtitle={isHQ ? "Make, check and pay the salaries of a month." : isAccounts ? "Finalized payslips and the sheets for bank, PF and ESI." : "Finalized payslips for your site."}>
+        {user.role !== ROLES.HR && (
           <Tabs
             value={tab}
             onChange={setTab}
-            tabs={[["payslips", "Payslips"], ["salaries", "Salary setup"], ["accounts", "Bank, PF and ESI"]]}
+            tabs={[["payslips", "Payslips"], isHQ && ["salaries", "Salary setup"], ["accounts", "Bank, PF and ESI"]].filter(Boolean)}
           />
         )}
-        {isHQ && <CompanySelect value={company} onChange={setCompany} />}
+        {user.role !== ROLES.HR && <CompanySelect value={company} onChange={setCompany} />}
         {tab === "payslips" && (
           <FormField label="Month" type="month" max={currentMonth()} value={month} onChange={(event) => event.target.value && setMonth(event.target.value)} />
         )}
       </PageHeader>
-      {tab === "payslips" && <Payslips key={`${month} ${company}`} month={month} company={company} isHQ={isHQ} />}
+      {tab === "payslips" && <Payslips key={`${month} ${company}`} month={month} company={company} isHQ={isHQ} isAccounts={isAccounts} />}
       {tab === "salaries" && <Salaries key={company} company={company} />}
-      {tab === "accounts" && <PayAccounts key={company} company={company} />}
+      {tab === "accounts" && <PayAccounts key={company} company={company} canEdit={isHQ} />}
     </div>
   );
 }
 
-function Payslips({ month, company, isHQ }) {
+function Payslips({ month, company, isHQ, isAccounts }) {
   const { data, error, loading, reload } = useApi(`/payroll?${query({ month, company })}`);
   const { data: insights, error: insightsError, reload: reloadInsights } = useApi(
     isHQ ? `/insights/payroll?${query({ month, company })}` : null
@@ -97,10 +102,16 @@ function Payslips({ month, company, isHQ }) {
   const [confirming, setConfirming] = useState(null); // { ids, status, title, text }
   const [busy, setBusy] = useState(false);
   const [exporting, setExporting] = useState(false);
+  const [paying, setPaying] = useState(null);
   const [actionError, setActionError] = useState("");
   const [result, setResult] = useState(null);
 
   const refresh = () => Promise.all([reload(), reloadInsights()]);
+  const whatsapp = useWhatsApp(refresh);
+  const message = (slip) => ({ type: "PAYSLIP", id: slip._id });
+  const pdfOf = (slip) => ({ path: `/payroll/${slip._id}/pdf`, name: `Payslip-${slip.employeeId}-${slip.month}.pdf` });
+  const ready = payslips.filter((slip) => slip.status !== "DRAFT");
+  const unsent = ready.filter((slip) => !slip.messagedAt);
 
   const run = async (request, done = () => {}) => {
     try {
@@ -140,7 +151,7 @@ function Payslips({ month, company, isHQ }) {
   const changeOf = (slip) => insights?.changes[slip._id];
   const large = payslips.filter((slip) => changeOf(slip) !== undefined && changedALot(slip, changeOf(slip)));
   const shown = payslips.filter(
-    (slip) => matches(slip, search) && (show === "ALL" || (show === "CHANGED" ? large.includes(slip) : slip.status === show))
+    (slip) => matches(slip, search) && (show === "ALL" || (show === "CHANGED" ? large.includes(slip) : show === "UNSENT" ? unsent.includes(slip) : slip.status === show))
   );
 
   const total = (key) => payslips.reduce((sum, slip) => sum + (slip[key] || 0), 0);
@@ -155,6 +166,11 @@ function Payslips({ month, company, isHQ }) {
     "other companies"
   );
   const waiting = loading && !data;
+  const undecided = [
+    [insights?.undecided.overtime, "overtime entry", "overtime entries", "/overtime"],
+    [insights?.undecided.deductions, "fine or deduction", "fines and deductions", "/deductions"],
+    [insights?.undecided.leaves, "leave request", "leave requests", "/leaves"],
+  ].filter(([count]) => count > 0);
 
   return (
     <>
@@ -184,7 +200,7 @@ function Payslips({ month, company, isHQ }) {
             </button>
           )}
           {finalized.length > 0 && (
-            <button type="button" className={drafts.length ? "btn-soft" : "btn-primary"} disabled={busy} onClick={() => confirm(finalized, "PAID", `Mark ${plural(finalized.length, "payslip")} as paid?`, "This only records that salaries were paid. It does not send any money, and it cannot be undone.")}>
+            <button type="button" className={drafts.length ? "btn-soft" : "btn-primary"} disabled={busy} onClick={() => setPaying(payslips.filter((slip) => finalized.includes(slip._id)).map((slip) => ({ ...slip, type: "SALARY", amount: slip.netPay })))}>
               Mark {finalized.length} paid
             </button>
           )}
@@ -245,20 +261,23 @@ function Payslips({ month, company, isHQ }) {
       <Panel
         flush
         title={`Payslips, ${fullMonth(month)}`}
-        subtitle={isHQ && large.length ? `${plural(large.length, "payslip")} changed a lot from last month. Please check ${large.length === 1 ? "it" : "them"}.` : plural(shown.length, "payslip")}
+        subtitle={
+          isHQ && large.length
+            ? `${plural(large.length, "payslip")} changed a lot from last month. Please check ${large.length === 1 ? "it" : "them"}.`
+            : `${plural(shown.length, "payslip")}${!isAccounts && ready.length ? (unsent.length ? `, ${unsent.length} not sent on WhatsApp yet` : ", all opened in WhatsApp") : ""}`
+        }
         action={
           <div className="flex w-full flex-wrap items-end gap-2.5 sm:w-auto">
             <FormField label="Search" type="search" className="min-w-0 flex-1 sm:w-48" placeholder="Name, ID or site" value={search} onChange={(event) => { setSearch(event.target.value); setPage(1); }} />
-            {isHQ && (
-              <FormField label="Show" className="w-[150px]" value={show} onChange={(event) => { setShow(event.target.value); setPage(1); }}>
-                <option value="ALL">All</option>
-                <option value="CHANGED">Changed a lot</option>
-                <option value="DRAFT">Drafts</option>
-                <option value="FINALIZED">Finalized</option>
-                <option value="PAID">Paid</option>
-              </FormField>
-            )}
-            {isHQ && (
+            <FormField label="Show" className="w-[150px]" value={show} onChange={(event) => { setShow(event.target.value); setPage(1); }}>
+              <option value="ALL">All</option>
+              {isHQ && <option value="CHANGED">Changed a lot</option>}
+              {isHQ && <option value="DRAFT">Drafts</option>}
+              <option value="FINALIZED">Finalized</option>
+              <option value="PAID">Paid</option>
+              {!isAccounts && <option value="UNSENT">Not sent on WhatsApp</option>}
+            </FormField>
+            {(isHQ || isAccounts) && (
               <button type="button" className="btn-outline" onClick={() => setExporting(true)}>
                 <Icon name="download" size={16} /> Bank and PF sheets
               </button>
@@ -267,7 +286,7 @@ function Payslips({ month, company, isHQ }) {
         }
       >
         <div className="relative overflow-x-auto">
-          <table className="table-cards w-full min-w-[860px] text-sm">
+          <table className="table-cards w-full min-w-[980px] text-sm">
             <thead>
               <tr className="table-head">
                 <th className="px-5 py-3">Employee</th>
@@ -275,7 +294,7 @@ function Payslips({ month, company, isHQ }) {
                 <th className="px-3 py-3 text-right">Earnings</th>
                 <th className="px-3 py-3 text-right">Deductions</th>
                 <th className="px-3 py-3 text-right">Net pay</th>
-                {isHQ && <th className="px-3 py-3 text-right">From {insights ? shortMonth(insights.previousMonth) : "last month"}</th>}
+                {isHQ && <th className="px-3 py-3 text-right sm:max-[1399px]:hidden">From {insights ? shortMonth(insights.previousMonth) : "last month"}</th>}
                 <th className="px-3 py-3">Status</th>
                 <th className="px-5 py-3"><span className="sr-only">Actions</span></th>
               </tr>
@@ -293,11 +312,17 @@ function Payslips({ month, company, isHQ }) {
                       {slip.paidDays} of {slip.daysInMonth}
                       {slip.unmarkedDays > 0 && <p className="text-xs text-[#9A4300] dark:text-amber-300">{slip.unmarkedDays} not marked</p>}
                     </td>
-                    <td data-label="Earnings" className="px-3 py-2.5 text-right">{inr(slip.grossEarnings)}</td>
-                    <td data-label="Deductions" className="px-3 py-2.5 text-right">{inr(slip.totalDeductions)}</td>
+                    <td data-label="Earnings" className="px-3 py-2.5 text-right">
+                      {inr(slip.grossEarnings)}
+                      {slip.overtimePay > 0 && <p className="whitespace-nowrap text-xs text-ink-500 dark:text-ink-300">Overtime {inr(slip.overtimePay)}</p>}
+                    </td>
+                    <td data-label="Deductions" className="px-3 py-2.5 text-right">
+                      {inr(slip.totalDeductions)}
+                      {slip.fines + slip.recoveries > 0 && <p className="whitespace-nowrap text-xs text-ink-500 dark:text-ink-300">Recovered {inr(slip.fines + slip.recoveries)}</p>}
+                    </td>
                     <td data-label="Net pay" className={`px-3 py-2.5 text-right font-semibold ${slip.netPay < 0 ? "text-red-700 dark:text-red-300" : "text-ink-900 dark:text-white"}`}>{inr(slip.netPay)}</td>
                     {isHQ && (
-                      <td data-label="Change" className="px-3 py-2.5 text-right">
+                      <td data-label="Change" className="px-3 py-2.5 text-right sm:max-[1399px]:hidden">
                         {change === undefined ? (
                           <span className="text-xs text-ink-500 dark:text-ink-300">New</span>
                         ) : change === 0 ? (
@@ -311,10 +336,24 @@ function Payslips({ month, company, isHQ }) {
                       <Pill tone={tone}>{label}</Pill>
                       {slip.exit && <p className="mt-0.5 text-xs text-ink-500 dark:text-ink-300">Final settlement</p>}
                     </td>
-                    <td className="px-5 py-2.5 text-right">
-                      <button type="button" className="btn-soft" aria-label={`Open payslip of ${slip.employeeName}`} onClick={() => { setActionError(""); setOpened({ ...slip }); }}>
-                        Open
-                      </button>
+                    <td className="row-actions px-5 py-2.5">
+                      <div className="flex items-center justify-end gap-2">
+                        {!isAccounts && slip.status !== "DRAFT" && (
+                          <button
+                            type="button"
+                            className={slip.messagedAt ? "btn-ghost !px-2.5" : "btn-soft !px-2.5"}
+                            disabled={whatsapp.busy}
+                            aria-label={`Send payslip of ${slip.employeeName} on WhatsApp${slip.messagedAt ? " again" : ""}`}
+                            title={slip.messagedAt ? "WhatsApp was opened for this payslip before" : "Opens WhatsApp with the payslip"}
+                            onClick={() => whatsapp.send(message(slip))}
+                          >
+                            <Icon name={slip.messagedAt ? "tick" : "chat"} size={16} /> {slip.messagedAt ? "Send again" : "WhatsApp"}
+                          </button>
+                        )}
+                        <button type="button" className="btn-soft" aria-label={`Open payslip of ${slip.employeeName}`} onClick={() => { setActionError(""); setOpened({ ...slip }); }}>
+                          Open
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 );
@@ -360,7 +399,21 @@ function Payslips({ month, company, isHQ }) {
                 }
               : null
           }
-          onDownload={() => run(() => downloadFile(`/payroll/${opened._id}/pdf`, `Payslip-${opened.employeeId}-${opened.month}.pdf`))}
+          onDownload={() => run(() => downloadFile(pdfOf(opened).path, pdfOf(opened).name))}
+          onSendFile={!isAccounts && opened.status !== "DRAFT" ? () => whatsapp.send(message(opened), pdfOf(opened)) : null}
+        />
+      )}
+
+      {whatsapp.dialog}
+      {paying && (
+        <MarkPaid
+          items={paying}
+          onClose={() => setPaying(null)}
+          onDone={async (text) => {
+            setPaying(null);
+            setResult({ message: text });
+            await refresh();
+          }}
         />
       )}
 
@@ -383,6 +436,20 @@ function Payslips({ month, company, isHQ }) {
         }
       >
         <p className="mb-3 text-sm text-ink-600 dark:text-ink-300">{confirming?.text}</p>
+        {confirming?.status === "FINALIZED" && insights && !insights.monthFinished && (
+          <div className="mb-3">
+            <Notice type="warning">This month is not over yet. Attendance for its last days cannot be entered once the payslip is final.</Notice>
+          </div>
+        )}
+        {confirming?.status === "FINALIZED" && undecided.length > 0 && (
+          <div className="mb-3">
+            <Notice type="warning">
+              Waiting for a decision: {undecided.map(([count, one, many, to], index) => (
+                <span key={to}>{index > 0 && ", "}<Link className="underline" to={to}>{plural(count, one, many)}</Link></span>
+              ))}. Decide them first, then choose Recalculate drafts, or they are left out of these payslips.
+            </Notice>
+          </div>
+        )}
         {confirming?.status === "FINALIZED" && incomplete > 0 && (
           <div className="mb-3">
             <Notice type="warning">
@@ -397,10 +464,10 @@ function Payslips({ month, company, isHQ }) {
   );
 }
 
-function PayslipDialog({ slip, canEdit, busy, error, onEdit, onSave, onClose, onReopen, onDownload }) {
+function PayslipDialog({ slip, canEdit, busy, error, onEdit, onSave, onClose, onReopen, onDownload, onSendFile }) {
   const parts = [
-    ["Earnings", "grossEarnings", [["basic", "Basic"], ["hra", "HRA"], ["otherAllowances", "Other allowances"], ["bonus", "Bonus / overtime"]]],
-    ["Deductions", "totalDeductions", [["pf", "PF"], ["esi", "ESI"], ["professionalTax", "Professional tax"], ["otherDeductions", "Other deductions"]]],
+    ["Earnings", "grossEarnings", [["basic", "Basic"], ["hra", "HRA"], ["otherAllowances", "Other allowances"], slip.overtimePay > 0 && ["overtimePay", `Overtime (${slip.overtimeHours} h)`], ["bonus", "Bonus"]]],
+    ["Deductions", "totalDeductions", [["pf", "PF"], ["esi", "ESI"], ["professionalTax", "Professional tax"], ...(slip.deductionItems || []).map((item, index) => [`item${index}`, item.label, item.amount]), ["otherDeductions", "Other deductions"]]],
   ];
   // What is typed below is not in the totals until it is saved
   const [saved] = useState(slip);
@@ -421,6 +488,11 @@ function PayslipDialog({ slip, canEdit, busy, error, onEdit, onSave, onClose, on
           <button type="button" className="btn-outline" disabled={busy} onClick={onDownload}>
             <Icon name="download" size={16} /> PDF
           </button>
+          {onSendFile && (
+            <button type="button" className="btn-good" onClick={onSendFile}>
+              <Icon name="chat" size={16} /> Send PDF file
+            </button>
+          )}
           {onReopen && <button type="button" className="btn-outline" onClick={onReopen}>Reopen</button>}
           {canEdit && <button type="submit" form="payslip-form" className="btn-primary" disabled={busy}>Save</button>}
         </>
@@ -438,10 +510,10 @@ function PayslipDialog({ slip, canEdit, busy, error, onEdit, onSave, onClose, on
           {parts.map(([title, total, rows]) => (
             <dl key={title} className="space-y-1.5">
               <dt className="card-title !text-sm">{title}</dt>
-              {[...rows, [total, "Total"]].map(([key, label]) => (
+              {[...rows.filter(Boolean), [total, "Total"]].map(([key, label, amount]) => (
                 <div key={key} className={`flex justify-between gap-3 ${key === total ? "border-t border-ink-100 pt-1.5 font-semibold text-ink-900 dark:border-ink-800 dark:text-white" : "text-ink-600 dark:text-ink-200"}`}>
                   <span>{label}</span>
-                  <dd className="tabular-nums">{inr(saved[key])}</dd>
+                  <dd className="shrink-0 tabular-nums">{inr(amount ?? saved[key])}</dd>
                 </div>
               ))}
             </dl>
@@ -450,11 +522,14 @@ function PayslipDialog({ slip, canEdit, busy, error, onEdit, onSave, onClose, on
         <p className="text-[13px] text-ink-600 dark:text-ink-300">
           {days.map(([label, count]) => `${label} ${count}`).join(" · ") || "No attendance in this month."}
         </p>
+        {slip.status === "PAID" && (slip.paymentMode || slip.paymentReference) && (
+          <p className="text-[13px] text-ink-600 dark:text-ink-300">Paid: {[MODES[slip.paymentMode], slip.paymentReference].filter(Boolean).join(" · ")}</p>
+        )}
         {canEdit ? (
           <form id="payslip-form" onSubmit={onSave} className="space-y-4 border-t border-ink-100 pt-5 dark:border-ink-800">
             <div className="grid gap-3 sm:grid-cols-2">
-              <FormField label="Bonus / overtime (₹)" type="number" min="0" step="1" required value={slip.bonus} onChange={(event) => onEdit({ ...slip, bonus: event.target.value })} />
-              <FormField label="Other deductions (₹)" hint="Advance, penalty or PPE" type="number" min="0" step="1" required value={slip.otherDeductions} onChange={(event) => onEdit({ ...slip, otherDeductions: event.target.value })} />
+              <FormField label="Bonus (₹)" type="number" min="0" step="1" required value={slip.bonus} onChange={(event) => onEdit({ ...slip, bonus: event.target.value })} />
+              <FormField label="Other deductions (₹)" hint="Fines and advances come from Fines & Deductions" type="number" min="0" step="1" required value={slip.otherDeductions} onChange={(event) => onEdit({ ...slip, otherDeductions: event.target.value })} />
             </div>
             <FormField label="Remarks (shown on the payslip)" maxLength={500} value={slip.remarks} onChange={(event) => onEdit({ ...slip, remarks: event.target.value })} />
           </form>

@@ -9,14 +9,15 @@ export function Avatar({ name, className = "h-9 w-9 text-xs" }) {
   );
 }
 
-// A person with one line about them, as shown in every table and list.
-export default function Person({ name, detail }) {
+// A person with a line or two about them, as shown in every table and list.
+export default function Person({ name, detail, more }) {
   return (
     <span className="flex min-w-0 items-center gap-3">
       <Avatar name={name} />
       <span className="min-w-0">
         <span className="block truncate text-sm font-semibold text-ink-900 dark:text-white">{name || "—"}</span>
         {detail && <span className="block truncate text-xs text-ink-500 dark:text-ink-300">{detail}</span>}
+        {more && <span className="block truncate text-xs text-ink-500 dark:text-ink-300">{more}</span>}
       </span>
     </span>
   );

@@ -22,14 +22,21 @@ export const createPayslipPdf = (slip) => {
     ["Basic", slip.basic],
     ["HRA", slip.hra],
     ["Other allowances", slip.otherAllowances],
+    ...(slip.overtimePay ? [[`Overtime (${slip.overtimeHours} h)`, slip.overtimePay]] : []),
     ["Bonus", slip.bonus],
   ];
   const deductions = [
     ["Provident Fund (PF)", slip.pf],
     ["ESI", slip.esi],
     ["Professional tax", slip.professionalTax],
+    ...(slip.deductionItems || []).map((item) => [item.label, item.amount]),
     ["Other deductions", slip.otherDeductions],
   ];
+  const lines = Array.from({ length: Math.max(earnings.length, deductions.length) }, (_, index) => [
+    earnings[index],
+    deductions[index],
+  ]);
+  const cells = (line) => (line ? [line[0], right(inr(line[1]))] : ["", ""]);
   const head = (text, alignment = "left") => ({
     text,
     alignment,
@@ -89,12 +96,7 @@ export const createPayslipPdf = (slip) => {
           widths: ["*", 90, "*", 90],
           body: [
             [head("Earnings"), head("Amount", "right"), head("Deductions"), head("Amount", "right")],
-            ...earnings.map(([label, value], index) => [
-              label,
-              right(inr(value)),
-              deductions[index][0],
-              right(inr(deductions[index][1])),
-            ]),
+            ...lines.map(([earning, deduction]) => [...cells(earning), ...cells(deduction)]),
             [
               { text: "Gross earnings", bold: true },
               right(inr(slip.grossEarnings), { bold: true }),

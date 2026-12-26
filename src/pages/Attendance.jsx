@@ -12,10 +12,10 @@ import Notice from "../components/ui/Notice";
 import Modal from "../components/ui/Modal";
 import Panel from "../components/ui/Panel";
 import Person from "../components/ui/Person";
-import { ROLES, useAuth } from "../context/AuthContext";
+import { isHQ as checkHQ, useAuth } from "../context/AuthContext";
 import { ATTENDANCE } from "../data/attendance";
 import useApi from "../hooks/useApi";
-import { addDays, errorMessage, formatDay, percent, plural, todayStr } from "../utils/format";
+import { addDays, errorMessage, formatDay, percent, plural, todayStr, weekday } from "../utils/format";
 import api from "../api/axios";
 
 const STATUSES = Object.entries(ATTENDANCE).map(([value, status]) => ({ value, ...status }));
@@ -33,9 +33,6 @@ const isNextDay = (checkIn, checkOut) => Boolean(checkIn && checkOut) && checkOu
 
 const NextDay = ({ show }) =>
   show ? <p className="mt-1 text-xs text-ink-500 dark:text-ink-300">Next day</p> : null;
-
-const weekdayName = (date) =>
-  new Date(`${date}T00:00:00`).toLocaleDateString("en-IN", { weekday: "short" });
 
 // One button for each status. Tapping the chosen one again clears it.
 function StatusButtons({ name, value, disabled, onChange }) {
@@ -71,7 +68,7 @@ const COLUMNS = "xl:grid xl:grid-cols-[minmax(200px,1.4fr)_212px_112px_112px_min
 
 export default function Attendance() {
   const { user } = useAuth();
-  const isHQ = user.role !== ROLES.HR;
+  const isHQ = checkHQ(user);
   // The dashboard links here with a day and a site
   const [params] = useSearchParams();
   const linkedDate = params.get("date") || "";
@@ -91,7 +88,8 @@ export default function Attendance() {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
   const [result, setResult] = useState(null);
-  const [onLeave, setOnLeave] = useState(() => new Set());
+  const [onLeave, setOnLeave] = useState(() => new Map());
+  const [duties, setDuties] = useState({}); // what the duty schedule says for the day
   const [editing, setEditing] = useState(null); // the record being corrected
   const [editError, setEditError] = useState("");
   const [corrected, setCorrected] = useState("");
@@ -109,7 +107,7 @@ export default function Attendance() {
       setDrafts({});
       setTouched(false);
 
-      const [rosterResponse, attendanceResponse, leaveResponse, policyResponse, holidayResponse] = await Promise.all([
+      const [rosterResponse, attendanceResponse, leaveResponse, policyResponse, holidayResponse, dutyResponse] = await Promise.all([
         api.get("/employees/attendance-roster"),
         api.get("/attendance", {
           params: { attendanceDate: selectedDate },
@@ -119,13 +117,21 @@ export default function Attendance() {
         }),
         api.get("/policy"),
         api.get("/policy/holidays", { params: { date: selectedDate } }),
+        api.get("/duties", { params: { start: selectedDate, days: 1 } }),
       ]);
       const roster = rosterResponse.data.employees || [];
       const isWeeklyOff =
         policyResponse.data.policy.weeklyOffDay === new Date(`${selectedDate}T00:00:00`).getDay();
-      const leaveIds = (leaveResponse.data.leaves || []).map((leave) =>
-        String(leave.employee)
+      // Leave that leaves out weekly offs lists the days it uses.
+      const leaves = (leaveResponse.data.leaves || []).filter(
+        (leave) => !leave.dates?.length || leave.dates.includes(selectedDate)
       );
+      const planned = Object.fromEntries(
+        dutyResponse.data.people
+          .filter((person) => person.duties[selectedDate])
+          .map((person) => [String(person.employee), person.duties[selectedDate]])
+      );
+      setDuties(planned);
 
       const holidays = holidayResponse.data.holidays;
       const holidayOf = (employee) =>
@@ -133,13 +139,15 @@ export default function Attendance() {
           ({ companies }) => !companies.length || companies.includes(employee.employmentDetails?.company)
         );
 
-      // The weekly off, holidays and approved leave are filled in; HR still
-      // checks and submits.
+      // The weekly off, holidays, planned days off and approved leave are filled
+      // in; HR still checks and submits. A planned duty wins over the weekly off.
       setHoliday(holidays.map(({ name }) => name).join(", "));
-      setOnLeave(new Set(leaveIds));
+      setOnLeave(new Map(leaves.map((leave) => [String(leave.employee), leave.halfDay ? "half-day leave" : "approved leave"])));
       setDrafts({
         ...(isWeeklyOff &&
-          Object.fromEntries(roster.map(({ _id }) => [String(_id), { status: "WEEKLY_OFF" }]))),
+          Object.fromEntries(
+            roster.filter(({ _id }) => !planned[String(_id)]).map(({ _id }) => [String(_id), { status: "WEEKLY_OFF" }])
+          )),
         ...Object.fromEntries(
           roster
             .filter(holidayOf)
@@ -148,7 +156,14 @@ export default function Attendance() {
               { status: "WEEKLY_OFF", remarks: `Holiday: ${holidayOf(employee).name}` },
             ])
         ),
-        ...Object.fromEntries(leaveIds.map((id) => [id, { status: "LEAVE" }])),
+        ...Object.fromEntries(
+          Object.entries(planned)
+            .filter(([, duty]) => duty.off)
+            .map(([id]) => [id, { status: "WEEKLY_OFF" }])
+        ),
+        ...Object.fromEntries(
+          leaves.map((leave) => [String(leave.employee), { status: leave.halfDay ? "HALF_DAY" : "LEAVE" }])
+        ),
       });
 
       setEmployees(roster);
@@ -295,7 +310,7 @@ export default function Attendance() {
   const isToday = selectedDate === todayStr();
   const days = (week.data?.days || []).map((day) => ({
     ...day,
-    label: `${weekdayName(day.date)}${day.rate === null && day.WEEKLY_OFF ? " off" : ""}`,
+    label: `${weekday(day.date)}${day.rate === null && day.WEEKLY_OFF ? " off" : ""}`,
   }));
 
   return (
@@ -416,7 +431,8 @@ export default function Attendance() {
                 <div className="mb-3 flex items-center justify-between gap-3 xl:mb-0">
                   <Person
                     name={name}
-                    detail={[employee.employeeId, isHQ && job.clientSite, onLeave.has(id) && "approved leave"].filter(Boolean).join(" · ")}
+                    detail={[employee.employeeId, isHQ && job.clientSite, onLeave.get(id)].filter(Boolean).join(" · ")}
+                    more={duties[id] && (duties[id].off ? "Day off planned" : `${duties[id].shiftName} ${duties[id].startTime}–${duties[id].endTime}`)}
                   />
                   {!existing && (
                     <button type="button" className="btn-ghost btn-small shrink-0 xl:hidden" aria-expanded={openId === id} onClick={() => setOpenId(openId === id ? "" : id)}>
@@ -433,7 +449,7 @@ export default function Attendance() {
                       <span className="xl:hidden">Out </span>{existing.checkOut || "—"}
                       <NextDay show={isNextDay(existing.checkIn, existing.checkOut)} />
                     </span>
-                    <span className={`min-w-0 break-words ${existing.remarks ? "" : "hidden xl:inline"}`}>{existing.remarks || "—"}</span>
+                    <span className={`min-w-0 break-words ${existing.remarks || existing.source === "MACHINE" ? "" : "hidden xl:inline"}`}>{existing.source === "MACHINE" ? `From the machine${existing.remarks ? `. ${existing.remarks}` : ""}` : existing.remarks || "—"}</span>
                     <button
                       type="button"
                       className="btn-soft btn-small ml-auto"

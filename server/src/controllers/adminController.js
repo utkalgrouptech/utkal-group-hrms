@@ -32,23 +32,23 @@ if (!["SUPER_ADMIN", "ADMIN"].includes(req.admin?.role)) {
   });
 }
 
-// Only Super Admin can create another ADMIN account
+// Only Super Admin can create ADMIN and ACCOUNTS accounts
 if (
-  normalizedRole === "ADMIN" &&
+  ["ADMIN", "ACCOUNTS"].includes(normalizedRole) &&
   req.admin.role !== "SUPER_ADMIN"
 ) {
   return res.status(403).json({
     success: false,
-    message: "Only Super Admin can create ADMIN accounts",
+    message: "Only Super Admin can create HQ Admin and Accounts logins",
   });
 }
 
 
     // SUPER_ADMIN cannot be created through this API
-    if (!["ADMIN", "HR"].includes(normalizedRole)) {
+    if (!["ADMIN", "HR", "ACCOUNTS"].includes(normalizedRole)) {
       return res.status(400).json({
         success: false,
-        message: "Only ADMIN or HR accounts can be created",
+        message: "Only HQ Admin, Site HR or Accounts logins can be created",
       });
     }
 
@@ -140,11 +140,11 @@ export const getAllAdmins = async (req, res) => {
       });
     }
 
-    // SUPER_ADMIN can view ADMIN and HR accounts.
+    // SUPER_ADMIN can view every other account.
     // ADMIN can view only Site HR accounts.
     const query =
       currentRole === "SUPER_ADMIN"
-        ? { role: { $in: ["ADMIN", "HR"] } }
+        ? { role: { $in: ["ADMIN", "HR", "ACCOUNTS"] } }
         : { role: "HR" };
 
     const admins = await Admin.find(query)

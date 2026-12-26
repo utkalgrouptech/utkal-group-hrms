@@ -15,7 +15,7 @@ const PAGE_SIZE = 20;
 const EMPTY = { accountHolder: "", accountNumber: "", ifsc: "", bankName: "", uan: "", esiNumber: "" };
 const lastFour = (number) => (number ? `•••• ${number.slice(-4)}` : "");
 
-export default function PayAccounts({ company }) {
+export default function PayAccounts({ company, canEdit }) {
   const { data, error, loading, reload } = useApi(
     `/payroll/accounts${company ? `?company=${company}` : ""}`
   );
@@ -70,7 +70,7 @@ export default function PayAccounts({ company }) {
       <Panel
         flush
         title="Bank, PF and ESI numbers"
-        subtitle={`Only HQ can see these.${data ? (withoutBank ? ` ${withoutBank} of ${rows.length} people have no bank account added.` : " Everyone has a bank account.") : ""}`}
+        subtitle={`${canEdit ? "Only HQ and Accounts can see these." : "Ask HQ to add or change these."}${data ? (withoutBank ? ` ${withoutBank} of ${rows.length} people have no bank account added.` : " Everyone has a bank account.") : ""}`}
         action={<FormField label="Search" type="search" className="w-full sm:w-64" placeholder="Name, ID or site" value={search} onChange={(e) => { setSearch(e.target.value); setPage(1); }} />}
       >
       <div className="relative overflow-x-auto">
@@ -89,7 +89,7 @@ export default function PayAccounts({ company }) {
               <tr key={row.employee} className="table-row">
                 <td className="px-5 py-2.5"><Person name={row.employeeName} detail={`${row.employeeId} · ${row.clientSite}`} /></td>
                 <td data-label="Bank" className="px-3 py-2.5">
-                  {lastFour(row.account?.accountNumber) || missing}
+                  {(canEdit ? lastFour(row.account?.accountNumber) : row.account?.accountNumber) || missing}
                   <p className="text-xs text-ink-500 dark:text-ink-300">
                     {[row.account?.bankName, row.account?.ifsc].filter(Boolean).join(" · ")}
                   </p>
@@ -97,9 +97,11 @@ export default function PayAccounts({ company }) {
                 <td data-label="UAN" className="px-3 py-2.5 tabular-nums">{row.account?.uan || missing}</td>
                 <td data-label="ESI" className="px-3 py-2.5 tabular-nums">{row.account?.esiNumber || missing}</td>
                 <td className="px-5 py-2.5 text-right">
-                  <button type="button" className="btn-soft" aria-label={`Edit pay details of ${row.employeeName}`} onClick={() => open(row)}>
-                    {row.account ? "Edit" : "Add"}
-                  </button>
+                  {canEdit && (
+                    <button type="button" className="btn-soft" aria-label={`Edit pay details of ${row.employeeName}`} onClick={() => open(row)}>
+                      {row.account ? "Edit" : "Add"}
+                    </button>
+                  )}
                 </td>
               </tr>
             ))}

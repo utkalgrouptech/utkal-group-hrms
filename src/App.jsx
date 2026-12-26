@@ -1,9 +1,9 @@
 
-import { Routes, Route } from "react-router-dom";
+import { Navigate, Routes, Route } from "react-router-dom";
 
 import Layout from "./components/layout/Layout";
 import ProtectedRoute from "./components/layout/ProtectedRoute";
-import { ROLES } from "./context/AuthContext";
+import { HQ_ROLES, ROLES, useAuth } from "./context/AuthContext";
 
 import Login from "./pages/Login";
 import Dashboard from "./pages/Dashboard";
@@ -13,11 +13,17 @@ import Leaves from "./pages/Leaves";
 import Tasks from "./pages/Tasks";
 import Payroll from "./pages/Payroll";
 import Exits from "./pages/Exits";
+import DutySchedule from "./pages/DutySchedule";
+import Overtime from "./pages/Overtime";
+import Deductions from "./pages/Deductions";
+import ToPay from "./pages/ToPay";
+import Machines from "./pages/Machines";
 import Reports from "./pages/Reports";
 import Settings from "./pages/Settings";
 import EmployeeApplication from "./pages/EmployeeApplication";
 import DocumentVerification from "./pages/DocumentVerification";
 import AdminManagement from "./pages/AdminManagement";
+import MyPage from "./pages/MyPage";
 
 const HRMS_ROLES = [
   ROLES.SUPER_ADMIN,
@@ -25,12 +31,34 @@ const HRMS_ROLES = [
   ROLES.HR,
 ];
 
-const HQ_ROLES = [
-  ROLES.SUPER_ADMIN,
-  ROLES.ADMIN,
+const Home = () => (useAuth().user.role === ROLES.ACCOUNTS ? <ToPay /> : <Dashboard />);
+
+// Pages added with one line each: [path, page, who may open it]
+const MORE_PAGES = [
+  ["/duties", DutySchedule, HRMS_ROLES],
+  ["/machines", Machines, HRMS_ROLES],
+  ["/leaves", Leaves, HRMS_ROLES],
+  ["/tasks", Tasks, HRMS_ROLES],
+  ["/overtime", Overtime],
+  ["/deductions", Deductions],
+  ["/payroll", Payroll],
+  ["/to-pay", ToPay, HQ_ROLES],
+  ["/settings", Settings],
 ];
 
 export default function App() {
+  const { user, loading } = useAuth();
+
+  // Employees get their own page and none of the HRMS screens.
+  if (!loading && user?.role === ROLES.EMPLOYEE) {
+    return (
+      <Routes>
+        <Route path="/" element={<MyPage />} />
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Routes>
+    );
+  }
+
   return (
     <Routes>
       <Route path="/login" element={<Login />} />
@@ -42,7 +70,7 @@ export default function App() {
           </ProtectedRoute>
         }
       >
-        <Route path="/" element={<Dashboard />} />
+        <Route path="/" element={<Home />} />
 
         <Route
           path="/employees"
@@ -108,10 +136,17 @@ export default function App() {
           }
         />
 
-        <Route path="/leaves" element={<Leaves />} />
-        <Route path="/tasks" element={<Tasks />} />
-        <Route path="/payroll" element={<Payroll />} />
-        <Route path="/settings" element={<Settings />} />
+        {MORE_PAGES.map(([path, Page, roles]) => (
+          <Route
+            key={path}
+            path={path}
+            element={
+              <ProtectedRoute allowedRoles={roles}>
+                <Page />
+              </ProtectedRoute>
+            }
+          />
+        ))}
       </Route>
     </Routes>
   );

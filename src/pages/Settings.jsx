@@ -9,7 +9,7 @@ import PageHeader from "../components/ui/PageHeader";
 import Panel from "../components/ui/Panel";
 import Person from "../components/ui/Person";
 import Switch from "../components/ui/Switch";
-import { ROLES, ROLE_LABEL, useAuth } from "../context/AuthContext";
+import { ROLES, ROLE_LABEL, isHQ as checkHQ, useAuth } from "../context/AuthContext";
 import { useTheme } from "../context/ThemeContext";
 
 function Account({ user }) {
@@ -40,7 +40,7 @@ function Appearance() {
 
 export default function Settings() {
   const { user } = useAuth();
-  const isHQ = user.role !== ROLES.HR;
+  const isHQ = checkHQ(user);
   const sections = [
     ...(isHQ
       ? [
@@ -50,7 +50,7 @@ export default function Settings() {
           ["ids", "Employee ID formats", <EmployeeCodeSettings />],
         ]
       : []),
-    ["notifications", "Notifications", <NotificationSettings isHQ={isHQ} />],
+    ["notifications", "Notifications", <NotificationSettings role={user.role} />],
     ["password", "Account and password", <Account user={user} />],
     ["appearance", "Appearance", <Appearance />],
   ];

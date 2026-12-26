@@ -115,8 +115,18 @@ const attendanceSchema = new mongoose.Schema(
     markedBy: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "Admin",
-      required: true,
+      default: null,
+      required: [
+        function () {
+          return this.source !== "MACHINE";
+        },
+        "Who marked this is missing",
+      ],
     },
+
+    // MACHINE while the times come from a face or fingerprint machine. A
+    // correction by hand clears it, and later punches no longer change it.
+    source: { type: String, enum: ["", "MACHINE"], default: "" },
 
     lastUpdatedBy: {
       type: mongoose.Schema.Types.ObjectId,

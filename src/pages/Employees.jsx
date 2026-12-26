@@ -27,8 +27,10 @@ import EmployeeDetails, {
 import {
   CorrectDetails,
   RecordExit,
+  Rejoin,
   Transfer,
 } from "../components/employees/EmploymentChanges";
+import EmployeeLogin from "../components/employees/EmployeeLogin";
 import JoiningKitViewer from "../components/employees/JoiningKitViewer";
 
 const PAGE_SIZE = 20;
@@ -137,6 +139,7 @@ export default function Employees() {
   const [detailsLoading, setDetailsLoading] = useState(false);
   const [detailsError, setDetailsError] = useState("");
   const [kitEmployee, setKitEmployee] = useState(null);
+  const [loginEmployee, setLoginEmployee] = useState(null);
   // The open dialog for an approved employee: { type, employee }
   const [change, setChange] = useState(null);
   const [success, setSuccess] = useState("");
@@ -246,6 +249,11 @@ export default function Employees() {
     const employeeId = employee._id;
     const currentlyActive = employee.isActive;
 
+    if (!currentlyActive && employee.status === "APPROVED") {
+      openChange("rejoin", employee);
+      return;
+    }
+
     const confirmed = window.confirm(
       currentlyActive
         ? `Deactivate ${getName(employee)}?`
@@ -313,7 +321,7 @@ export default function Employees() {
   };
 
   const ChangeDialog =
-    change && { edit: CorrectDetails, transfer: Transfer, exit: RecordExit }[change.type];
+    change && { edit: CorrectDetails, transfer: Transfer, exit: RecordExit, rejoin: Rejoin }[change.type];
 
   const actionsFor = (employee) => {
     const approved = canManage && employee.status === "APPROVED";
@@ -321,6 +329,7 @@ export default function Employees() {
       isEditable(employee) && { label: "Edit", icon: "edit", onClick: () => navigate(editLink(employee)) },
       approved && { label: "Edit", icon: "edit", onClick: () => openChange("edit", employee) },
       hasJoiningKit(employee) && { label: "Joining kit PDF", icon: "file", onClick: () => setKitEmployee(employee) },
+      employee.status === "APPROVED" && employee.isActive && { label: "Employee login", icon: "users", onClick: () => setLoginEmployee(employee) },
       approved && employee.isActive && { label: "Transfer", icon: "swap", onClick: () => openChange("transfer", employee) },
       approved && { label: "Record exit", icon: "exit", onClick: () => openChange("exit", employee) },
       canManage && {
@@ -524,6 +533,8 @@ export default function Employees() {
           }}
         />
       )}
+
+      {loginEmployee && <EmployeeLogin employee={loginEmployee} onClose={() => setLoginEmployee(null)} />}
 
       {kitEmployee && (
         <JoiningKitViewer

@@ -125,7 +125,7 @@ export const updateEmployeeCodeConfig = async (req, res) => {
     const configuration = await EmployeeCodeConfig.findOneAndUpdate(
       { company },
       { $set: updates },
-      { new: true, runValidators: true }
+      { returnDocument: "after", runValidators: true }
     );
 
     if (!configuration) {
@@ -175,7 +175,7 @@ export const updateEmployeeCodeConfigStatus = async (req, res) => {
     const configuration = await EmployeeCodeConfig.findOneAndUpdate(
       { company },
       { $set: { isActive } },
-      { new: true, runValidators: true }
+      { returnDocument: "after", runValidators: true }
     );
 
     if (!configuration) {

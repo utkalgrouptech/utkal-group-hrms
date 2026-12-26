@@ -4,6 +4,7 @@ import ChartCard from "../components/charts/ChartCard";
 import ColumnChart from "../components/charts/ColumnChart";
 import RankedBars from "../components/charts/RankedBars";
 import { EXIT_TYPES, RecordExit } from "../components/employees/EmploymentChanges";
+import MarkPaid, { MODES } from "../components/MarkPaid";
 import CompanySelect from "../components/ui/CompanySelect";
 import EmployeeSelect from "../components/ui/EmployeeSelect";
 import FormField from "../components/ui/FormField";
@@ -301,7 +302,8 @@ export default function Exits() {
   );
 }
 
-const PAY = { status: "PAID", text: "This only records the payment. It sends no money and cannot be undone.", button: "Mark as paid" };
+// Where an amount that is still owed is recovered in the settlement
+const RECOVERED_AS = { ADVANCE: "advanceRecovery", UNIFORM: "assetRecovery", DAMAGE: "assetRecovery", FINE: "otherRecovery", OTHER: "otherRecovery" };
 
 const toForm = (exit) => ({
   ...Object.fromEntries(AMOUNTS.map((key) => [key, String(exit[key] || 0)])),
@@ -312,7 +314,8 @@ const toForm = (exit) => ({
 function Settlement({ id, paying, onChanged, onClose }) {
   const [state, setState] = useState(null); // { exit, facts }
   const [form, setForm] = useState(null);
-  const [asking, setAsking] = useState(paying ? PAY : null); // { status, text, button }
+  const [asking, setAsking] = useState(null); // { status, text, button }
+  const [marking, setMarking] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
@@ -325,9 +328,12 @@ function Settlement({ id, paying, onChanged, onClose }) {
   useEffect(() => {
     api
       .get(`/exits/${id}`)
-      .then(({ data }) => show(data))
+      .then(({ data }) => {
+        show(data);
+        setMarking(Boolean(paying) && data.exit.status === "SETTLED");
+      })
       .catch((err) => setError(errorMessage(err, "Could not open this settlement.")));
-  }, [id, show]);
+  }, [id, paying, show]);
 
   const run = async (work) => {
     try {
@@ -368,6 +374,11 @@ function Settlement({ id, paying, onChanged, onClose }) {
   const open = exit?.status === "OPEN";
   const sum = (keys) => Object.keys(keys).reduce((total, key) => total + Number(form?.[key] || 0), 0);
   const salary = facts ? facts.salaries.reduce((total, slip) => total + slip.netPay, 0) : 0;
+  const owed = facts?.owed || [];
+  const recovered = owed.reduce((all, item) => {
+    const key = RECOVERED_AS[item.kind];
+    return { ...all, [key]: (all[key] || 0) + item.balance };
+  }, {});
   const net = form ? salary + sum(PAYMENTS) - sum(RECOVERIES) : 0;
 
   const amountField = (key, label, hint) => (
@@ -380,7 +391,7 @@ function Settlement({ id, paying, onChanged, onClose }) {
       wide="extra"
       title="Final settlement"
       subtitle={exit && `${exit.employeeName} · ${exit.employeeId} · ${STATUSES[exit.status][0]}`}
-      onClose={onClose}
+      onClose={marking ? () => {} : onClose}
       footer={
         exit && (
           <div className="flex w-full flex-wrap items-center justify-end gap-3">
@@ -410,7 +421,7 @@ function Settlement({ id, paying, onChanged, onClose }) {
                 {exit.status === "SETTLED" && (
                   <>
                     <button className="btn-outline" disabled={busy} onClick={() => move("OPEN")}>Reopen</button>
-                    <button className="btn-primary" disabled={busy} onClick={() => setAsking(PAY)}>Mark as paid</button>
+                    <button className="btn-primary" disabled={busy} onClick={() => setMarking(true)}>Mark as paid</button>
                   </>
                 )}
               </>
@@ -460,6 +471,17 @@ function Settlement({ id, paying, onChanged, onClose }) {
 
             <section>
               <h4 className="card-title mb-3 !text-sm">Recovery</h4>
+              {open && owed.length > 0 && (
+                <div className="mb-3">
+                  <Notice type="warning">
+                    <p className="font-medium">Still to recover from this employee</p>
+                    {owed.map((item) => <p key={item._id} className="mt-1 flex justify-between gap-3"><span>{item.label}</span><span className="tabular-nums">{inr(item.balance)}</span></p>)}
+                    <button type="button" className="btn-outline btn-small mt-3" onClick={() => setForm({ ...form, ...Object.fromEntries(Object.entries(recovered).map(([key, value]) => [key, String(value)])) })}>
+                      Fill in these amounts
+                    </button>
+                  </Notice>
+                </div>
+              )}
               <div className="grid gap-3 sm:grid-cols-2">
                 {Object.entries(RECOVERIES).map(([key, label]) => amountField(key, label))}
               </div>
@@ -491,7 +513,8 @@ function Settlement({ id, paying, onChanged, onClose }) {
                 ["Last working day", formatDay(exit.lastWorkingDay)],
                 ["Service", `${facts.service.years} years ${facts.service.months} months`],
                 ["Basic salary", facts.basic ? inr(facts.basic) : "Not set"],
-              ].map(([label, value]) => (
+                exit.status === "PAID" && exit.paymentMode && ["Paid by", [MODES[exit.paymentMode], exit.paymentReference].filter(Boolean).join(", ")],
+              ].filter(Boolean).map(([label, value]) => (
                 <div key={label} className="flex justify-between gap-3">
                   <dt className="text-ink-600 dark:text-ink-300">{label}</dt>
                   <dd className="text-right font-medium text-ink-900 dark:text-white">{value}</dd>
@@ -500,6 +523,20 @@ function Settlement({ id, paying, onChanged, onClose }) {
             </dl>
           </aside>
         </div>
+      )}
+      {marking && (
+        <MarkPaid
+          items={[{ _id: id, type: "SETTLEMENT", amount: exit.netAmount, employeeName: exit.employeeName }]}
+          onClose={() => setMarking(false)}
+          onDone={async (text) => {
+            setMarking(false);
+            await run(async () => {
+              show((await api.get(`/exits/${id}`)).data);
+              await onChanged();
+              setMessage(text);
+            });
+          }}
+        />
       )}
     </Modal>
   );

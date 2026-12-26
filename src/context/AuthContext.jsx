@@ -12,16 +12,44 @@ export const ROLES = {
   SUPER_ADMIN: "SUPER_ADMIN",
   ADMIN: "ADMIN",
   HR: "HR",
+  ACCOUNTS: "ACCOUNTS",
+  EMPLOYEE: "EMPLOYEE", // an employee's own login, which opens only their own page
 };
 
 export const ROLE_LABEL = {
   SUPER_ADMIN: "Super Admin",
   ADMIN: "HQ Admin",
   HR: "Site HR",
+  ACCOUNTS: "Accounts",
+  EMPLOYEE: "Employee",
 };
+
+export const HQ_ROLES = [ROLES.SUPER_ADMIN, ROLES.ADMIN];
+export const isHQ = (user) => HQ_ROLES.includes(user?.role);
 
 const STORAGE_KEY = "utkalGroupHRMSUser";
 const TOKEN_KEY = "utkalGroupHRMSToken";
+
+// Employees sign in with their employee ID, everyone else with an email address.
+const isEmployeeId = (text) => !text.includes("@");
+
+// Asks the server who is signed in. Employees have their own address for it.
+const loadProfile = async (isEmployee) => {
+  if (isEmployee) {
+    const { data } = await api.get("/me");
+    return { ...data.me, role: ROLES.EMPLOYEE, mustChangePassword: data.mustChangePassword };
+  }
+  const { data } = await api.get("/auth/profile");
+  const { admin } = data;
+  return {
+    id: admin._id,
+    name: admin.name,
+    email: admin.email,
+    role: admin.role,
+    assignedCompany: admin.assignedCompany || null,
+    assignedSite: admin.assignedSite || "",
+  };
+};
 
 const AuthContext = createContext(null);
 
@@ -49,25 +77,9 @@ export function AuthProvider({ children }) {
       }
 
       try {
-        const response = await api.get("/auth/profile");
-
-        if (response.data.success && response.data.admin) {
-          const admin = response.data.admin;
-
-          const profile = {
-            id: admin._id,
-            name: admin.name,
-            email: admin.email,
-            role: admin.role,
-            assignedCompany: admin.assignedCompany || null,
-            assignedSite: admin.assignedSite || "",
-          };
-
-          setUser(profile);
-          localStorage.setItem(STORAGE_KEY, JSON.stringify(profile));
-        } else {
-          throw new Error("Invalid session");
-        }
+        const profile = await loadProfile(user?.role === ROLES.EMPLOYEE);
+        setUser(profile);
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(profile));
       } catch (error) {
         localStorage.removeItem(TOKEN_KEY);
         localStorage.removeItem(STORAGE_KEY);
@@ -81,12 +93,12 @@ export function AuthProvider({ children }) {
   }, []);
 
   // Real backend login
-  const login = async (email, password) => {
+  const login = async (name, password) => {
     try {
-      const response = await api.post("/auth/login", {
-        email: email.trim(),
-        password,
-      });
+      const employee = isEmployeeId(name);
+      const response = employee
+        ? await api.post("/me/login", { employeeId: name.trim(), password })
+        : await api.post("/auth/login", { email: name.trim(), password });
 
       if (!response.data.success || !response.data.token) {
         return {
@@ -97,20 +109,7 @@ export function AuthProvider({ children }) {
 
       localStorage.setItem(TOKEN_KEY, response.data.token);
 
-      // Fetch the latest admin profile and site assignment
-      const profileResponse = await api.get("/auth/profile");
-
-      const admin = profileResponse.data.admin;
-
-      const profile = {
-        id: admin._id,
-        name: admin.name,
-        email: admin.email,
-        role: admin.role,
-        assignedCompany: admin.assignedCompany || null,
-        assignedSite: admin.assignedSite || "",
-      };
-
+      const profile = await loadProfile(employee);
       setUser(profile);
       localStorage.setItem(STORAGE_KEY, JSON.stringify(profile));
 
@@ -130,11 +129,14 @@ export function AuthProvider({ children }) {
 
   // Every other login of this account ends, so keep the new token from the reply.
   const changePassword = async (currentPassword, newPassword) => {
-    const response = await api.post("/auth/change-password", {
-      currentPassword,
-      newPassword,
-    });
+    const path = user.role === ROLES.EMPLOYEE ? "/me/password" : "/auth/change-password";
+    const response = await api.post(path, { currentPassword, newPassword });
     localStorage.setItem(TOKEN_KEY, response.data.token);
+    if (user.mustChangePassword) {
+      const profile = { ...user, mustChangePassword: false };
+      setUser(profile);
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(profile));
+    }
   };
 
   const logout = () => {

@@ -37,7 +37,7 @@ html {
   }
 
   .btn {
-    @apply inline-flex min-h-10 items-center justify-center gap-2 rounded-lg px-4 py-2 text-sm font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-40 dark:focus-visible:ring-offset-ink-900;
+    @apply inline-flex min-h-10 items-center justify-center gap-2 whitespace-nowrap rounded-lg px-4 py-2 text-sm font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-40 dark:focus-visible:ring-offset-ink-900;
   }
   .btn-primary {
     @apply btn bg-brand-600 bg-brand-gradient text-white shadow-sm hover:brightness-125;
@@ -83,6 +83,16 @@ html {
   }
   .table-row {
     @apply border-b border-ink-100 text-ink-600 transition-colors last:border-0 hover:bg-brand-50/60 dark:border-ink-800 dark:text-ink-300 dark:hover:bg-ink-800/50;
+  }
+
+  /* The buttons of a row stay in view when the table is wider than the screen */
+  @media (min-width: 640px) {
+    .row-actions {
+      @apply sticky right-0 bg-white dark:bg-ink-900;
+    }
+    .table-row:hover .row-actions {
+      @apply bg-brand-50 dark:bg-ink-800;
+    }
   }
 
   /* On a phone each row of a wide table becomes a card, so nothing is off screen */

@@ -4,10 +4,13 @@ import { HttpError } from "./http.js";
 
 export const isHQ = (admin) => ["SUPER_ADMIN", "ADMIN"].includes(admin.role);
 
+// Salaries, bank details and settlements: HQ and the Accounts team.
+export const seesPay = (admin) => isHQ(admin) || admin.role === "ACCOUNTS";
+
 // Company/site filter for records that store `company` and `clientSite`.
 // Site HR always gets their own site, whatever the query string says.
 export const siteFilter = (admin, { company, clientSite } = {}) => {
-  if (!isHQ(admin)) {
+  if (!seesPay(admin)) {
     if (!admin.assignedCompany || !admin.assignedSite?.trim()) {
       throw new HttpError(403, "Your account does not have a valid site assignment");
     }

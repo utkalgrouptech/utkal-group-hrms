@@ -6,11 +6,20 @@ import { HttpError, handle } from "../utils/http.js";
 import { isValidDate, todayIST } from "../utils/dates.js";
 import { assertObjectId, isHQ } from "../utils/scope.js";
 
-const view = ({ leavePerMonth, carryForward, weeklyOffDay }) => ({
-  leavePerMonth,
-  carryForward,
-  weeklyOffDay,
-});
+const isWhole = (min, max) => (value) => Number.isInteger(value) && value >= min && value <= max;
+// Settings that keep their value when they are not sent: [check, message]
+const OPTIONAL = {
+  leaveCountsOffDays: [(value) => typeof value === "boolean", "Choose whether days off count as leave"],
+  normalHours: [(value) => typeof value === "number" && value >= 4 && value <= 12 && Number.isInteger(value * 2), "Normal hours must be 4 to 12"],
+  breakMinutes: [isWhole(0, 180), "The break must be 0 to 180 minutes"],
+  overtimeFrom: [isWhole(15, 240), "Overtime must start after 15 to 240 minutes"],
+  overtimeRate: [(value) => typeof value === "number" && value >= 1 && value <= 3, "The overtime rate must be 1 to 3 times"],
+  overtimeBase: [(value) => ["GROSS", "BASIC"].includes(value), "Choose the pay that overtime is worked out on"],
+  overtimeDays: [(value) => value === 0 || isWhole(20, 31)(value), "Working days in a month must be 20 to 31"],
+  autoPayslips: [(value) => typeof value === "boolean", "Choose whether draft payslips are made by themselves"],
+};
+const KEYS = ["leavePerMonth", "carryForward", "weeklyOffDay", ...Object.keys(OPTIONAL)];
+const view = (policy) => Object.fromEntries(KEYS.map((key) => [key, policy[key]]));
 
 export const readPolicy = handle(async (req, res) => {
   res.json({ success: true, policy: view(await getPolicy()), payrollRules: PAYROLL_RULES });
@@ -71,8 +80,15 @@ export const savePolicy = handle(async (req, res) => {
     throw new HttpError(400, "Choose a valid weekly off day");
   }
 
+  const more = {};
+  for (const [key, [fits, message]] of Object.entries(OPTIONAL)) {
+    if (req.body[key] === undefined) continue;
+    if (!fits(req.body[key])) throw new HttpError(400, message);
+    more[key] = req.body[key];
+  }
+
   const policy = await getPolicy();
-  policy.set({ leavePerMonth, carryForward, weeklyOffDay, updatedBy: req.admin._id });
+  policy.set({ ...more, leavePerMonth, carryForward, weeklyOffDay, updatedBy: req.admin._id });
   await policy.save();
 
   res.json({ success: true, message: "Company policy saved", policy: view(policy) });

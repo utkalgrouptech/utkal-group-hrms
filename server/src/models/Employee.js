@@ -561,6 +561,13 @@ approvalExceptionAt: {
 
     history: [historySchema],
 
+    // Set when someone who left joins again: the joining date and last day of
+    // each earlier time here. The dates above are always of the present one.
+    earlierService: [{ _id: false, joined: String, left: String }],
+
+    // Only when it differs from the phone number in the address
+    whatsappNumber: { type: String, default: "" },
+
     isActive: {
   type: Boolean,
   default: true,

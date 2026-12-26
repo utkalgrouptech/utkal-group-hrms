@@ -1,4 +1,11 @@
 const ICONS = {
+  chat: <path d="M4 20l1.3-4A8 8 0 1 1 8.4 19L4 20ZM8.5 10.5h7M8.5 13.5h4.5" />,
+  copy: <path d="M9 9h11v11H9zM5 15H4V4h11v1" />,
+  bank: <path d="M3 9.5 12 4l9 5.5zM5 10v8M9.7 10v8M14.3 10v8M19 10v8M3 20.5h18" />,
+  minus: <path d="M12 21a9 9 0 1 1 0-18 9 9 0 0 1 0 18ZM8 12h8" />,
+  overtime: <path d="M20.6 9.5A9 9 0 1 0 21 12M12 7v5l3 2M18 3v5M15.5 5.5h5" />,
+  machine: <path d="M6 2.5h12v19H6zM9 6h6v6H9zM9.5 15.5h.01M12 15.5h.01M14.5 15.5h.01M9.5 18.2h.01M12 18.2h.01M14.5 18.2h.01" />,
+  roster: <path d="M3 5h18v15H3zM3 10h18M9 5v15M15 5v15M3 15h18" />,
   left: <path d="M15 5l-7 7 7 7" />,
   right: <path d="M9 5l7 7-7 7" />,
   down: <path d="m6 9 6 6 6-6" />,

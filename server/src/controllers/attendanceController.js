@@ -623,6 +623,8 @@ export const updateAttendance = async (req, res) => {
     if (remarks !== undefined) attendance.remarks = remarks;
 
     attendance.lastUpdatedBy = req.admin._id;
+    attendance.source = "";
+    attendance.markedBy ??= req.admin._id;
 
     await attendance.save();
 

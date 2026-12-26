@@ -5,7 +5,7 @@ import Sidebar from "./Sidebar";
 import Topbar from "./Topbar";
 import BottomBar from "./BottomBar";
 import Leaf from "../ui/Leaf";
-import { useAuth } from "../../context/AuthContext";
+import { ROLES, useAuth } from "../../context/AuthContext";
 
 const TITLES = {
   "/": "Dashboard",
@@ -15,6 +15,11 @@ const TITLES = {
   "/admin-management": "Admin Management",
   "/attendance": "Attendance",
   "/leaves": "Leaves",
+  "/duties": "Duty Schedule",
+  "/overtime": "Overtime",
+  "/deductions": "Fines & Deductions",
+  "/machines": "Punch Machines",
+  "/to-pay": "Whom to Pay",
   "/tasks": "Tasks",
   "/payroll": "Payroll",
   "/exits": "Exits & Settlement",
@@ -27,7 +32,10 @@ export default function Layout() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const location = useLocation();
 
-  const title = TITLES[location.pathname] || "Utkal Group HRMS";
+  const title =
+    location.pathname === "/" && user.role === ROLES.ACCOUNTS
+      ? TITLES["/to-pay"]
+      : TITLES[location.pathname] || "Utkal Group HRMS";
 
   return (
     <div className="min-h-screen bg-ink-50 dark:bg-ink-950">
@@ -53,7 +61,7 @@ export default function Layout() {
         </main>
       </div>
 
-      <BottomBar onMenuClick={() => setSidebarOpen(true)} />
+      <BottomBar role={user.role} onMenuClick={() => setSidebarOpen(true)} />
     </div>
   );
 }

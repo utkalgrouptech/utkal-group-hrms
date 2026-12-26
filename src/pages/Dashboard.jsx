@@ -394,6 +394,9 @@ export default function Dashboard() {
           <HQDashboard data={data} periodName={PERIODS.find(([value]) => value === days)[1]} />
         </>
       )}
+      {data && !isHQ && totals.pendingLeaves > 0 && (
+        <ActionChips items={[{ count: totals.pendingLeaves, text: "leave requests to decide", to: "/leaves" }]} />
+      )}
       {data && !isHQ && <SiteDashboard data={data} />}
     </div>
   );

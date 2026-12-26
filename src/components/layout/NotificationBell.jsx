@@ -8,6 +8,7 @@ const ICONS = {
   leaveRequests: "calendar",
   attendanceAlerts: "clock",
   payrollReminders: "wallet",
+  payRequests: "overtime",
 };
 
 // Work that is waiting. The list is checked again on every page change and

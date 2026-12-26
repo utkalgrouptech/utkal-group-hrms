@@ -15,6 +15,19 @@ const policySchema = new mongoose.Schema(
     carryForward: { type: Boolean, default: true },
     // 0 = Sunday ... 6 = Saturday. null = it differs from person to person.
     weeklyOffDay: { type: Number, default: null, min: 0, max: 6 },
+    // When off, weekly offs and holidays inside a leave are not taken from the balance.
+    leaveCountsOffDays: { type: Boolean, default: true },
+
+    // Overtime: hours beyond the planned duty, or beyond a normal day without one
+    normalHours: { type: Number, default: 8, min: 4, max: 12 },
+    breakMinutes: { type: Number, default: 60, min: 0, max: 180 },
+    overtimeFrom: { type: Number, default: 30, min: 15, max: 240 }, // minutes; less is ignored
+    overtimeRate: { type: Number, default: 2, min: 1, max: 3 }, // times the normal hourly pay
+    overtimeBase: { type: String, enum: ["GROSS", "BASIC"], default: "GROSS" },
+    overtimeDays: { type: Number, default: 26, min: 0, max: 31 }, // 0 = days in the month
+
+    // Draft payslips for last month are made by themselves on the 1st
+    autoPayslips: { type: Boolean, default: true },
     updatedBy: adminRef,
   },
   { timestamps: true }

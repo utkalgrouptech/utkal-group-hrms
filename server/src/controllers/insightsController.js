@@ -3,6 +3,8 @@ import Admin from "../models/Admin.js";
 import Attendance from "../models/Attendance.js";
 import Employee from "../models/Employee.js";
 import Leave from "../models/Leave.js";
+import Deduction from "../models/Deduction.js";
+import Overtime from "../models/Overtime.js";
 import Payslip from "../models/Payslip.js";
 import { getPolicy } from "../models/Policy.js";
 import Salary from "../models/Salary.js";
@@ -11,17 +13,18 @@ import {
   attendanceByMonth,
   employedOn,
   indiaDay,
-  leaveDaysBetween,
-  leavingDate,
+  servicePeriods,
   monthEnd,
   monthRegister,
   recentMonths,
 } from "../services/analytics.js";
 import { serviceYears } from "../services/exitService.js";
 import { leaveBalance } from "../services/leaveBalance.js";
+import { leaveDaysBetween } from "../services/leaveDays.js";
+import { sitesWithHR, waitsFor } from "../services/leaveRequest.js";
 import { HttpError, handle } from "../utils/http.js";
 import { addDays, daysInclusive, isValidDate, isValidMonth, joiningDate, todayIST } from "../utils/dates.js";
-import { siteFilter, toEmployeeFilter } from "../utils/scope.js";
+import { isHQ, siteFilter, toEmployeeFilter } from "../utils/scope.js";
 
 const requireMonth = (month) => {
   if (!isValidMonth(month)) throw new HttpError(400, "Month must be in YYYY-MM format");
@@ -53,7 +56,7 @@ export const siteDayInsights = handle(async (req, res) => {
       .select("employeeId employeeName status checkIn checkOut remarks")
       .lean(),
     Employee.find({ ...toEmployeeFilter(scope), status: "APPROVED" })
-      .select("employeeId personalDetails.name personalDetails.dateOfJoining employmentDetails isActive deactivatedAt")
+      .select("employeeId personalDetails.name personalDetails.dateOfJoining employmentDetails isActive deactivatedAt earlierService")
       .lean(),
   ]);
   const marked = new Set(
@@ -274,7 +277,7 @@ export const leaveInsights = handle(async (req, res) => {
   const windowStart = addDays(today, -1);
   const windowEnd = addDays(today, 12);
 
-  const [leaves, employees, policy] = await Promise.all([
+  const [leaves, employees, policy, sites] = await Promise.all([
     Leave.find({
       ...scope,
       status: { $in: ["PENDING", "APPROVED"] },
@@ -284,10 +287,13 @@ export const leaveInsights = handle(async (req, res) => {
       .select("personalDetails.dateOfJoining employmentDetails.joinedAt")
       .lean(),
     getPolicy(),
+    sitesWithHR(),
   ]);
 
   const approved = leaves.filter((leave) => leave.status === "APPROVED");
   const waiting = leaves.filter((leave) => leave.status === "PENDING");
+  const mySide = isHQ(req.admin) ? "HQ" : "SITE_HR";
+  const forYou = waiting.filter((leave) => waitsFor(leave, sites) === mySide);
   const total = (list, start, end) =>
     list.reduce((sum, leave) => sum + leaveDaysBetween(leave, start, end), 0);
   const isPaid = (leave) => leave.type !== "UNPAID";
@@ -335,8 +341,9 @@ export const leaveInsights = handle(async (req, res) => {
   res.json({
     success: true,
     today,
-    waiting: waiting.length,
-    oldestWaiting: Math.max(0, ...waiting.map((leave) => daysInclusive(indiaDay(leave.createdAt), today) - 1)),
+    waiting: forYou.length,
+    waitingElsewhere: waiting.length - forYou.length,
+    oldestWaiting: Math.max(0, ...forYou.map((leave) => daysInclusive(indiaDay(leave.createdAt), today) - 1)),
     awayToday: new Set(
       approved
         .filter((leave) => leave.startDate <= today && leave.endDate >= today)
@@ -359,8 +366,8 @@ export const leaveInsights = handle(async (req, res) => {
     away: leaves
       .filter((leave) => leave.startDate <= windowEnd && leave.endDate >= windowStart)
       .sort((a, b) => a.startDate.localeCompare(b.startDate) || a.employeeName.localeCompare(b.employeeName))
-      .map(({ _id, employee, employeeName, clientSite, type, status, startDate, endDate }) => ({
-        _id, employee, employeeName, clientSite, type, status, startDate, endDate,
+      .map(({ _id, employee, employeeName, clientSite, type, status, startDate, endDate, halfDay }) => ({
+        _id, employee, employeeName, clientSite, type, status, startDate, endDate, halfDay,
       })),
     requests,
   });
@@ -371,7 +378,7 @@ export const payrollInsights = handle(async (req, res) => {
   const scope = siteFilter(req.admin, req.query);
   const months = recentMonths(month, 6);
 
-  const [byMonth, slips, previous, register, employees] = await Promise.all([
+  const [byMonth, slips, previous, register, employees, overtime, deductions, leaves] = await Promise.all([
     Payslip.aggregate([
       { $match: { ...scope, month: { $in: months } } },
       { $group: { _id: "$month", net: { $sum: "$netPay" }, gross: { $sum: "$grossEarnings" } } },
@@ -387,6 +394,10 @@ export const payrollInsights = handle(async (req, res) => {
     })
       .select("personalDetails.dateOfJoining employmentDetails.joinedAt")
       .lean(),
+    // Requests that would change these payslips once HQ decides
+    Overtime.countDocuments({ ...scope, status: "PENDING", date: { $gte: `${month}-01`, $lte: monthEnd(month) } }),
+    Deduction.countDocuments({ ...scope, status: "PENDING", startMonth: { $lte: month } }),
+    Leave.countDocuments({ ...scope, status: "PENDING", startDate: { $lte: monthEnd(month) }, endDate: { $gte: `${month}-01` } }),
   ]);
 
   const expected = employees.filter((employee) => joiningDate(employee) <= monthEnd(month));
@@ -408,12 +419,15 @@ export const payrollInsights = handle(async (req, res) => {
     monthFinished: monthEnd(month) < todayIST(),
     expected: expected.length,
     withoutSalary: expected.length - withSalary,
+    undecided: { overtime, deductions, leaves },
     money: [
       { name: "Basic", value: sum("basic") },
       { name: "HRA", value: sum("hra") },
       { name: "Other allowances", value: sum("otherAllowances") },
+      { name: "Overtime", value: sum("overtimePay") },
       { name: "Bonus", value: sum("bonus") },
       { name: "PF, ESI and tax deducted", value: sum("pf", "esi", "professionalTax"), deducted: true },
+      { name: "Fines, advances and recoveries", value: sum("fines", "recoveries"), deducted: true },
       { name: "Other deductions", value: sum("otherDeductions"), deducted: true },
     ],
     companies: [...companies].map(([name, value]) => ({ name, value })).sort((a, b) => b.value - a.value),
@@ -440,7 +454,7 @@ export const accountInsights = handle(async (req, res) => {
   const [accounts, employees, records] = await Promise.all([
     Admin.find({ role: "HR", isActive: true }).select("name assignedCompany assignedSite").lean(),
     Employee.find({ status: "APPROVED" })
-      .select("personalDetails.dateOfJoining employmentDetails isActive deactivatedAt")
+      .select("personalDetails.dateOfJoining employmentDetails isActive deactivatedAt earlierService")
       .lean(),
     Attendance.find({ attendanceDate: { $gte: start, $lte: end } })
       .select("company clientSite attendanceDate createdAt")
@@ -454,9 +468,11 @@ export const accountInsights = handle(async (req, res) => {
     const key = siteKey(company, clientSite);
     const site = sites.get(key) || { company, clientSite, employees: 0, expected: 0, onTime: 0 };
     if (employee.isActive) site.employees += 1;
-    const from = [start, joiningDate(employee)].sort().at(-1);
-    const to = [end, leavingDate(employee) || end].sort()[0];
-    if (from <= to) site.expected += daysInclusive(from, to);
+    for (const { joined, left } of servicePeriods(employee)) {
+      const from = [start, joined].sort().at(-1);
+      const to = [end, left || end].sort()[0];
+      if (from <= to) site.expected += daysInclusive(from, to);
+    }
     sites.set(key, site);
   }
   for (const record of records) {

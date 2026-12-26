@@ -36,12 +36,12 @@ export const indiaDay = (date) =>
 export const leavingDate = (employee) =>
   employee.isActive || !employee.deactivatedAt ? "" : indiaDay(employee.deactivatedAt);
 
-// Days of a leave that fall between two dates.
-export const leaveDaysBetween = (leave, start, end) => {
-  const from = leave.startDate > start ? leave.startDate : start;
-  const to = leave.endDate < end ? leave.endDate : end;
-  return from <= to ? Math.round((Date.parse(to) - Date.parse(from)) / 86400000) + 1 : 0;
-};
+// Every time the person worked here. Someone who left and joined again has an
+// earlier service with its own dates.
+export const servicePeriods = (employee) => [
+  ...(employee.earlierService || []),
+  { joined: joiningDate(employee), left: leavingDate(employee) },
+];
 
 // Attendance totals for each month: [{ month, rate, PRESENT, ... }]
 export const attendanceByMonth = async (scope, months) => {
@@ -77,10 +77,8 @@ const summary = (rows) => {
 };
 
 // A person who should be marked on the day: has joined and has not left yet.
-export const employedOn = (employee, date) => {
-  const left = leavingDate(employee);
-  return joiningDate(employee) <= date && (!left || date <= left);
-};
+export const employedOn = (employee, date) =>
+  servicePeriods(employee).some(({ joined, left }) => joined <= date && (!left || date <= left));
 
 /**
  * Attendance of every site over the last `size` days, the weakest site first,
@@ -202,7 +200,7 @@ export const monthRegister = async (scope, month) => {
       },
     ],
   })
-    .select("employeeId personalDetails.name personalDetails.dateOfJoining employmentDetails isActive deactivatedAt")
+    .select("employeeId personalDetails.name personalDetails.dateOfJoining employmentDetails isActive deactivatedAt earlierService")
     .lean();
 
   // Someone who moved is marked at the other site on some days.
@@ -225,14 +223,11 @@ export const monthRegister = async (scope, month) => {
       const belongsHere =
         (!scope.company || job.company === scope.company) &&
         (!scope.clientSite || job.clientSite === scope.clientSite);
-      const joined = joiningDate(person);
-      const left = leavingDate(person);
-
       const days = Array.from({ length: size }, (_, index) => {
         const date = addDays(start, index);
         const saved = letters.get(`${person._id}|${date}`);
         if (saved !== undefined) return saved;
-        const expected = belongsHere && date <= end && date >= joined && (!left || date <= left);
+        const expected = belongsHere && date <= end && employedOn(person, date);
         return expected ? "?" : "";
       });
       const count = (letter) => days.filter((day) => day === letter).length;

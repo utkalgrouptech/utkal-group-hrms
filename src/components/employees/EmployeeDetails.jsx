@@ -109,6 +109,10 @@ export default function EmployeeDetails({ employee }) {
           ["Client site", job.clientSite],
           ["Site location", job.siteLocation],
           ["Joining date", formatDate(personal.dateOfJoining || job.joinedAt)],
+          ...(employee.earlierService || []).map(({ joined, left }) => [
+            "Worked here before",
+            `${formatDate(joined)} to ${formatDate(left)}`,
+          ]),
           ["Offer letter date", formatDate(job.offerLetterDate)],
           ["Account", employee.isActive ? "Active" : "Inactive"],
         ]}

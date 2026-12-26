@@ -367,6 +367,36 @@ const addPayroll = async (hq, approved) => {
   await request(hq, "POST", "/payroll/status", { ids: ids((n) => n < 4), status: "PAID" });
 };
 
+// Duties for two weeks, last month's overtime, and one deduction of each kind.
+const addDutiesAndDeductions = async (hq, approved) => {
+  const { shifts } = await request(hq, "GET", "/duties/shifts");
+  const posts = ["Main gate", "Tower B", "Loading bay", "Control room"];
+  const days = { startDate: today, endDate: addDays(today, 13) };
+  const active = approved.filter((person) => !person.leaves);
+  await inParallel(posts, 2, async (post, order) => {
+    const team = { employees: active.filter((_, index) => index % 4 === order).map((person) => person.id), ...days };
+    await request(hq, "POST", "/duties/assign", { ...team, weekdays: [1, 2, 3, 4, 5, 6], shift: shifts[order % shifts.length]._id, post });
+    await request(hq, "POST", "/duties/assign", { ...team, weekdays: [0], shift: "OFF" });
+  });
+
+  const { found } = await request(hq, "GET", `/overtime?month=${lastMonth}`);
+  await request(hq, "POST", "/overtime", {
+    records: found.filter((_, index) => index % 25 === 0).map(({ employee, date, hours }) => ({ employee, date, hours, reason: "Reliever came late" })),
+  });
+
+  const samples = [
+    ["ADVANCE", "Festival advance", 6000, 6],
+    ["FINE", "Left the post without telling anyone", 200, 1],
+    ["UNIFORM", "Second pair of shoes", 850, 2],
+    ["DAMAGE", "Broken radio set", 2400, 3],
+  ];
+  for (const [index, [kind, reason, amount, months]] of samples.entries()) {
+    await request(hq, "POST", "/deductions", {
+      employee: active[index].id, kind, reason, amount, months, startMonth: lastMonth, date: `${lastMonth}-28`, heard: true,
+    });
+  }
+};
+
 const add = async () => {
   if (fs.existsSync(STATE_FILE)) stop("Test data is already there. Run test-data:remove first.");
   if (!DEV_ADMIN_EMAIL || !DEV_ADMIN_PASSWORD || !TEST_HR_PASSWORD) {
@@ -431,6 +461,7 @@ const add = async () => {
   });
 
   console.log(`Salaries and ${lastMonth} payslips...`);
+  await addDutiesAndDeductions(hq, approved);
   await addPayroll(hq, approved);
   for (const person of approved.filter((item) => item.leaves)) {
     await request(hq, "PATCH", `/employees/${person.id}/deactivate`);
@@ -457,7 +488,7 @@ const remove = async () => {
     files.forEach((file) => fs.rmSync(file, { force: true }));
   }
 
-  for (const name of RECORDS) {
+  for (const name of [...RECORDS, "punches", "employeelogins"]) {
     const { deletedCount } = await db.collection(name).deleteMany({ employee: { $in: employees } });
     console.log(`${name}: ${deletedCount} removed`);
   }
@@ -481,7 +512,7 @@ const remove = async () => {
 // that "add" did not create are left out.
 
 const SNAPSHOT = path.join(here, "test-data.json");
-const RECORDS = ["attendances", "leaves", "tasks", "salaries", "payslips", "payaccounts", "exits"];
+const RECORDS = ["attendances", "leaves", "tasks", "salaries", "payslips", "payaccounts", "exits", "duties", "overtimes", "deductions"];
 const { EJSON } = mongoose.mongo.BSON;
 const byText = (rows) => rows.map((row) => `  ${EJSON.stringify(row)}`).join(",\n");
 
@@ -502,6 +533,9 @@ const saveSnapshot = async () => {
   for (const name of RECORDS) {
     data[name] = await db.collection(name).find({ employee: { $in: ids } }).toArray();
   }
+  // A link to a salary slip works without a login, so it is never shared
+  data.payslips.forEach((slip) => { delete slip.shareToken; delete slip.shareUntil; });
+  data.shifts = await db.collection("shifts").find().toArray();
 
   // Only the sample pictures may be shared, never a file someone uploaded.
   for (const employee of data.employees) {
@@ -544,6 +578,13 @@ const load = async () => {
     const password = await bcrypt.hash(isSuper ? DEV_ADMIN_PASSWORD : TEST_HR_PASSWORD, 12);
     await db.collection("admins").insertOne({ ...saved, email, password });
     if (!isSuper) state.admins.push(String(saved._id));
+  }
+
+  // Shifts the server already made are used instead of the saved ones
+  for (const saved of EJSON.parse(content).shifts || []) {
+    const existing = await db.collection("shifts").findOne({ name: saved.name });
+    if (existing) content = content.replaceAll(String(saved._id), String(existing._id));
+    else await db.collection("shifts").insertOne(saved);
   }
 
   const data = EJSON.parse(content);

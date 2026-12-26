@@ -1,16 +1,16 @@
 import mongoose from "mongoose";
 import { PAYROLL_RULES } from "../config/payrollRules.js";
-import Attendance from "../models/Attendance.js";
 import Employee from "../models/Employee.js";
-import Leave from "../models/Leave.js";
+import Exit from "../models/Exit.js";
 import Payslip from "../models/Payslip.js";
 import Salary from "../models/Salary.js";
 import PayAccount from "../models/PayAccount.js";
 import { PAYROLL_EXPORTS } from "../services/payrollExports.js";
-import { calculatePay, withTotals } from "../services/payrollService.js";
+import { calculateSlips, makePayslips, outdatedDrafts, payrollPeople } from "../services/payslipRun.js";
 import { createPayslipPdf } from "../services/payslipPdf.js";
 import { HttpError, handle } from "../utils/http.js";
-import { daysInMonth, isValidMonth, todayIST } from "../utils/dates.js";
+import { readPayment } from "../utils/payment.js";
+import { addDays, isValidMonth, todayIST } from "../utils/dates.js";
 import {
   assertObjectId,
   employeeSnapshot,
@@ -32,7 +32,7 @@ const requireMonth = (month) => {
   return month;
 };
 
-// Site HR sees payslips only once HQ has finalized them.
+// Site HR and Accounts see payslips only once HQ has finalized them.
 const visibleTo = (admin) =>
   isHQ(admin) ? {} : { status: { $in: ["FINALIZED", "PAID"] } };
 
@@ -76,7 +76,7 @@ export const saveSalary = handle(async (req, res) => {
   if (values.basic === 0) throw new HttpError(400, "Basic salary must be more than zero");
 
   const salary = await Salary.findOneAndUpdate({ employee: employee._id }, values, {
-    new: true,
+    returnDocument: "after",
     upsert: true,
     runValidators: true,
     setDefaultsOnInsert: true,
@@ -190,6 +190,45 @@ export const exportPayroll = handle(async (req, res) => {
   });
 });
 
+// Everyone Accounts has to pay now: finalized salaries and locked settlements,
+// with the bank details, and what was paid lately.
+export const getToPay = handle(async (req, res) => {
+  const scope = siteFilter(req.admin, req.query);
+  const since = new Date(`${addDays(todayIST(), -45)}T00:00:00+05:30`);
+  const slipFields =
+    "employee employeeId employeeName company clientSite month netPay overtimePay fines recoveries bankSheetAt paidAt paymentMode paymentReference exit";
+  const exitFields =
+    "employee employeeId employeeName company clientSite lastWorkingDay netAmount settledAt paidAt paymentMode paymentReference";
+
+  const [slips, exits, paidSlips, paidExits, waiting] = await Promise.all([
+    Payslip.find({ ...scope, status: "FINALIZED", exit: null }).select(slipFields).sort({ month: 1, employeeName: 1 }).lean(),
+    Exit.find({ ...scope, status: "SETTLED" }).select(exitFields).sort({ settledAt: 1 }).lean(),
+    // A salary paid with a settlement is shown there.
+    Payslip.find({ ...scope, status: "PAID", exit: null, paidAt: { $gte: since } })
+      .select(slipFields).populate("paidBy", "name").sort({ paidAt: -1, employeeName: 1 }).lean(),
+    Exit.find({ ...scope, status: "PAID", paidAt: { $gte: since } })
+      .select(exitFields).populate("paidBy", "name").sort({ paidAt: -1 }).lean(),
+    Payslip.countDocuments({ ...scope, status: "DRAFT", month: { $lt: todayIST().slice(0, 7) } }),
+  ]);
+  const accounts = await PayAccount.find({
+    employee: { $in: [...slips, ...exits].map((item) => item.employee) },
+  }).lean();
+  const accountOf = new Map(accounts.map((account) => [String(account.employee), account]));
+  const bank = ({ employee }) => {
+    const { accountHolder = "", accountNumber = "", ifsc = "", bankName = "" } = accountOf.get(String(employee)) || {};
+    return { accountHolder, accountNumber, ifsc, bankName };
+  };
+  const salary = (slip) => ({ ...slip, type: "SALARY", amount: slip.netPay });
+  const settlement = (exit) => ({ ...exit, type: "SETTLEMENT", amount: exit.netAmount });
+
+  res.json({
+    success: true,
+    toPay: [...slips.map(salary), ...exits.map(settlement)].map((item) => ({ ...item, bank: bank(item) })),
+    paid: [...paidSlips.map(salary), ...paidExits.map(settlement)].sort((a, b) => b.paidAt - a.paidAt),
+    waiting, // drafts HQ still has to finalize
+  });
+});
+
 // ---- Payslips ----
 
 export const getPayslips = handle(async (req, res) => {
@@ -208,97 +247,20 @@ export const getPayslips = handle(async (req, res) => {
   });
 });
 
-// Create or refresh DRAFT payslips. Finalized and paid ones are left alone,
-// and bonus, other deductions and remarks already entered are kept.
+// Create or refresh DRAFT payslips.
 export const generatePayslips = handle(async (req, res) => {
   const month = requireMonth(req.body.month);
   if (month > todayIST().slice(0, 7)) {
     throw new HttpError(400, "Payroll cannot be generated for a future month");
   }
 
-  const monthStart = `${month}-01`;
-  const monthEnd = `${month}-${daysInMonth(month)}`;
-
-  // Include people who left during or after the month.
-  const employees = await Employee.find({
-    status: "APPROVED",
-    ...toEmployeeFilter(siteFilter(req.admin, req.body)),
-    $or: [{ isActive: true }, { deactivatedAt: { $gte: new Date(`${monthStart}T00:00:00+05:30`) } }],
-  });
-  const ids = employees.map((employee) => employee._id);
-
-  const [salaries, attendance, leaves, existing] = await Promise.all([
-    Salary.find({ employee: { $in: ids } }).lean(),
-    Attendance.find({
-      employee: { $in: ids },
-      attendanceDate: { $gte: monthStart, $lte: monthEnd },
-    })
-      .select("employee attendanceDate status")
-      .lean(),
-    Leave.find({
-      employee: { $in: ids },
-      status: "APPROVED",
-      type: { $ne: "UNPAID" },
-      startDate: { $lte: monthEnd },
-      endDate: { $gte: monthStart },
-    }).lean(),
-    Payslip.find({ employee: { $in: ids }, month }).lean(),
-  ]);
-
-  const forEmployee = (list, id) => list.filter((item) => item.employee.equals(id));
-  const missingSalary = [];
-  const locked = [];
-  const operations = [];
-
-  for (const employee of employees) {
-    const snapshot = employeeSnapshot(employee);
-    const label = `${snapshot.employeeName} (${snapshot.employeeId})`;
-    const salary = salaries.find((item) => item.employee.equals(employee._id));
-    const current = existing.find((item) => item.employee.equals(employee._id));
-
-    if (current && current.status !== "DRAFT") {
-      locked.push(label);
-      continue;
-    }
-    if (!salary) {
-      missingSalary.push(label);
-      continue;
-    }
-
-    const pay = calculatePay({
-      month,
-      salary,
-      records: forEmployee(attendance, employee._id),
-      paidLeaves: forEmployee(leaves, employee._id),
-      daysInMonth: daysInMonth(month),
-      bonus: current?.bonus || 0,
-      otherDeductions: current?.otherDeductions || 0,
-    });
-
-    operations.push({
-      updateOne: {
-        // If it was finalized meanwhile, this no longer matches and the unique
-        // index rejects the upsert instead of overwriting it.
-        filter: { employee: employee._id, month, status: "DRAFT" },
-        update: {
-          $set: {
-            ...snapshot,
-            ...pay,
-            designation: employee.employmentDetails.designation || "",
-            generatedBy: req.admin._id,
-          },
-        },
-        upsert: true,
-      },
-    });
-  }
-
-  if (operations.length) await Payslip.bulkWrite(operations);
+  const employees = await payrollPeople(month, toEmployeeFilter(siteFilter(req.admin, req.body)));
+  const { generated, missingSalary, locked } = await makePayslips(month, employees, req.admin._id);
 
   res.json({
     success: true,
-    message: `${operations.length} payslip(s) generated`,
-    generated: operations.length,
+    message: `${generated} payslip(s) generated`,
+    generated,
     missingSalary,
     locked,
   });
@@ -310,22 +272,18 @@ export const updatePayslip = handle(async (req, res) => {
   if (!slip) throw new HttpError(409, "Only draft payslips can be edited");
 
   const { bonus = slip.bonus, otherDeductions = slip.otherDeductions, remarks } = req.body;
-  const totals = withTotals({
-    ...slip.toObject(),
+  // Worked out again with the new amounts, because they change how much of a
+  // fine or advance still fits this month.
+  const [person] = await calculateSlips(slip.month, await Employee.find({ _id: slip.employee }), {
     bonus: amount(bonus, "Bonus"),
     otherDeductions: amount(otherDeductions, "Other deductions"),
   });
-  if (totals.netPay < 0) {
+  if (!person?.pay) throw new HttpError(409, "Set the salary of this employee first");
+  if (person.pay.netPay < 0) {
     throw new HttpError(400, "Deductions cannot be more than the earnings");
   }
 
-  slip.set({
-    bonus: totals.bonus,
-    otherDeductions: totals.otherDeductions,
-    grossEarnings: totals.grossEarnings,
-    totalDeductions: totals.totalDeductions,
-    netPay: totals.netPay,
-  });
+  slip.set(person.pay);
   if (remarks !== undefined) slip.remarks = String(remarks);
   await slip.save();
 
@@ -347,6 +305,9 @@ export const setPayslipStatus = handle(async (req, res) => {
   const transition = Object.hasOwn(TRANSITIONS, String(status)) && TRANSITIONS[status];
 
   if (!transition) throw new HttpError(400, "Invalid payslip status");
+  if (!isHQ(req.admin) && status !== "PAID") {
+    throw new HttpError(403, "Accounts can only mark salaries as paid");
+  }
   if (!Array.isArray(ids) || !ids.length || !ids.every((id) => mongoose.isValidObjectId(id))) {
     throw new HttpError(400, "Select at least one payslip");
   }
@@ -371,12 +332,25 @@ export const setPayslipStatus = handle(async (req, res) => {
     }
   }
 
-  const now = new Date();
+  if (status === "FINALIZED") {
+    const names = await outdatedDrafts(await Payslip.find(filter).lean());
+    if (names.length) {
+      throw new HttpError(
+        409,
+        `Attendance, leave, salary, overtime or deductions changed for ${names.slice(0, 3).join(", ")}${names.length > 3 ? ` and ${names.length - 3} more` : ""} after the drafts were made. Choose Recalculate drafts, then finalize.`
+      );
+    }
+  }
+
   const changes = {
-    FINALIZED: { finalizedBy: req.admin._id, finalizedAt: now },
-    PAID: { paidAt: now },
-    DRAFT: { finalizedBy: null, finalizedAt: null, bankSheetAt: null },
-  }[status];
+    FINALIZED: () => ({ finalizedBy: req.admin._id, finalizedAt: new Date() }),
+    PAID: () => readPayment(req),
+    // The private link in a message sent earlier stops working too.
+    DRAFT: () => ({
+      finalizedBy: null, finalizedAt: null, bankSheetAt: null, messagedAt: null,
+      $unset: { shareToken: 1, shareUntil: 1 },
+    }),
+  }[status]();
 
   const result = await Payslip.updateMany(filter, { ...changes, status });
 

@@ -34,6 +34,12 @@ export const handle = (fn) => async (req, res) => {
   }
 };
 
+// HQ and the Accounts team
+export const requirePay = (req, res, next) =>
+  ["SUPER_ADMIN", "ADMIN", "ACCOUNTS"].includes(req.admin?.role)
+    ? next()
+    : res.status(403).json({ success: false, message: "Only HQ and Accounts can do this" });
+
 export const requireHQ = (req, res, next) =>
   ["SUPER_ADMIN", "ADMIN"].includes(req.admin?.role)
     ? next()

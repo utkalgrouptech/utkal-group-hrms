@@ -1,6 +1,6 @@
 import express from "express";
 import authMiddleware from "../middleware/authMiddleware.js";
-import { requireHQ } from "../utils/http.js";
+import { requireHQ, requirePay } from "../utils/http.js";
 import {
   downloadSettlement,
   getExit,
@@ -12,12 +12,16 @@ import {
 
 const router = express.Router();
 
-router.use(authMiddleware, requireHQ);
+router.use(authMiddleware);
+
+// HQ and Accounts, who can only mark a settlement as paid
+router.post("/:id/status", requirePay, setExitStatus);
+router.get("/:id/pdf", requirePay, downloadSettlement);
+
+router.use(requireHQ);
 router.get("/", getExits);
 router.post("/", recordExit);
 router.get("/:id", getExit);
 router.patch("/:id", updateExit);
-router.post("/:id/status", setExitStatus);
-router.get("/:id/pdf", downloadSettlement);
 
 export default router;

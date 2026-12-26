@@ -34,6 +34,10 @@ export const errorMessage = (error, fallback) =>
 export const shortDay = (date) =>
   new Date(`${date}T00:00:00`).toLocaleDateString("en-IN", { day: "numeric", month: "short" });
 
+// "2026-12-05" -> "Sat"
+export const weekday = (date) =>
+  new Date(`${date}T00:00:00`).toLocaleDateString("en-IN", { weekday: "short" });
+
 // "2026-12" -> "Dec" and "December 2026"
 export const shortMonth = (month) =>
   new Date(`${month}-01T00:00:00`).toLocaleDateString("en-IN", { month: "short" });
