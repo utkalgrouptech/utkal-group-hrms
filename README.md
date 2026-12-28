@@ -240,7 +240,7 @@ which is kept for reference only.
 ## How payroll works
 
 1. An HQ admin sets each employee's monthly salary (Payroll > Salary setup).
-2. **Generate payslips** pays `monthly salary x paid days / days in the month`.
+2. **Generate payslips** pays `monthly salary x paid days / days in the month`. A person added after the payslips were made gets one with **Generate missing payslip**.
    - Paid in full: present, weekly off, and leave marked in attendance that is
      covered by an approved paid leave request. Half days count as half.
    - Not paid: absent, unpaid or unapproved leave, and days nobody marked.

@@ -401,7 +401,13 @@ export const payrollInsights = handle(async (req, res) => {
   ]);
 
   const expected = employees.filter((employee) => joiningDate(employee) <= monthEnd(month));
-  const withSalary = await Salary.countDocuments({ employee: { $in: expected.map((employee) => employee._id) } });
+  const expectedIds = expected.map((employee) => employee._id);
+  const [withSalary, havePayslip] = await Promise.all([
+    Salary.distinct("employee", { employee: { $in: expectedIds } }),
+    // In any company, because a payslip stays with the company it was made for
+    Payslip.distinct("employee", { month, employee: { $in: expectedIds } }),
+  ]);
+  const made = new Set(havePayslip.map(String));
   const sum = (...keys) => slips.reduce((total, slip) => total + keys.reduce((part, key) => part + (slip[key] || 0), 0), 0);
   const before = new Map(previous.map((slip) => [String(slip.employee), slip.netPay]));
   const companies = new Map();
@@ -418,7 +424,9 @@ export const payrollInsights = handle(async (req, res) => {
     unmarkedDays: register.reduce((total, row) => total + row.unmarked, 0),
     monthFinished: monthEnd(month) < todayIST(),
     expected: expected.length,
-    withoutSalary: expected.length - withSalary,
+    withoutSalary: expected.length - withSalary.length,
+    // Added after the payslips were made, so the page can offer to make theirs
+    withoutPayslip: withSalary.filter((id) => !made.has(String(id))).length,
     undecided: { overtime, deductions, leaves },
     money: [
       { name: "Basic", value: sum("basic") },

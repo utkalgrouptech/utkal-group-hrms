@@ -184,7 +184,12 @@ function Payslips({ month, company, isHQ, isAccounts }) {
 
       {isHQ && data && insights && (
         <PayrollSteps payslips={payslips} insights={insights}>
-          {payslips.length > 0 && drafts.length + finalized.length > 0 && (
+          {payslips.length > 0 && insights.withoutPayslip > 0 && (
+            <button type="button" className="btn-primary" disabled={busy} onClick={generate}>
+              {busy ? "Working..." : `Generate ${plural(insights.withoutPayslip, "missing payslip")}`}
+            </button>
+          )}
+          {payslips.length > 0 && !insights.withoutPayslip && drafts.length + finalized.length > 0 && (
             <button type="button" className="btn-ghost" disabled={busy} onClick={generate}>
               {busy ? "Working..." : "Recalculate drafts"}
             </button>

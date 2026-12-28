@@ -11,7 +11,7 @@ export default function PayrollSteps({ payslips, insights, children }) {
   const locked = own.length - drafts;
   // A salary paid without a bank sheet needs no sheet any more
   const inSheet = count((slip) => slip.status !== "DRAFT" && (slip.bankSheetAt || slip.status === "PAID"));
-  const { unmarkedDays, monthFinished, expected } = insights;
+  const { unmarkedDays, monthFinished, expected, withoutPayslip } = insights;
 
   const steps = [
     {
@@ -20,7 +20,11 @@ export default function PayrollSteps({ payslips, insights, children }) {
       done: monthFinished && !unmarkedDays,
       warn: unmarkedDays > 0,
     },
-    { name: "Payslips made", text: `${payslips.length} of ${expected}`, done: payslips.length > 0 && payslips.length >= expected },
+    {
+      name: "Payslips made",
+      text: payslips.length && withoutPayslip ? `${withoutPayslip} missing` : `${payslips.length} of ${Math.max(payslips.length, expected)}`,
+      done: payslips.length > 0 && !withoutPayslip && payslips.length >= expected,
+    },
     { name: "Amounts checked", text: drafts ? `${drafts} to finalize` : own.length ? "All finalized" : "No payslips yet", done: own.length > 0 && !drafts },
     { name: "Bank sheet", text: inSheet ? `${inSheet} of ${own.length} included` : "Not downloaded", done: locked > 0 && !drafts && inSheet === own.length },
     { name: "Marked paid", text: `${paid} of ${own.length}`, done: own.length > 0 && paid === own.length },
