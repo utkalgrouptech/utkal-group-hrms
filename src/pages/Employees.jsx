@@ -15,6 +15,7 @@ import Person from "../components/ui/Person";
 import Pill from "../components/ui/Pill";
 import StatCard from "../components/ui/StatCard";
 import api from "../api/axios";
+import { EMPLOYMENT_TYPES, employmentType } from "../data/workOptions";
 import { companyName } from "../data/companies";
 import { useAuth, ROLES } from "../context/AuthContext";
 import useApi from "../hooks/useApi";
@@ -123,6 +124,7 @@ export default function Employees() {
   const [status, setStatus] = useState(urlStatus);
   const [activeFilter, setActiveFilter] = useState(defaultActive);
   const [company, setCompany] = useState("");
+  const [type, setType] = useState("");
   const [page, setPage] = useState(1);
   const [downloading, setDownloading] = useState(false);
 
@@ -159,12 +161,13 @@ export default function Employees() {
           search: search.trim() || undefined,
           status: status || undefined,
           company: company || undefined,
+          employmentType: type || undefined,
           isActive: activeFilter || undefined,
         },
       });
       return response.data;
     },
-    [search, status, activeFilter, company]
+    [search, status, activeFilter, company, type]
   );
 
   const fetchEmployees = useCallback(async () => {
@@ -190,7 +193,7 @@ export default function Employees() {
 
   useEffect(() => {
     setPage(1);
-  }, [search, status, activeFilter, company]);
+  }, [search, status, activeFilter, company, type]);
 
   // Everyone the filters match, not only the page on screen
   const downloadList = async () => {
@@ -206,11 +209,12 @@ export default function Employees() {
       }
       saveCsv(
         [
-          ["Employee ID", "Name", "Designation", "Company", "Site", "Joining date", "Joining status", "Account"],
+          ["Employee ID", "Name", "Designation", "Employment type", "Company", "Site", "Joining date", "Joining status", "Account"],
           ...everyone.map((employee) => [
             employee.employeeId || "",
             getName(employee),
             employee.employmentDetails?.designation || "",
+            employmentType(employee.employmentDetails?.employmentType),
             companyName(employee.employmentDetails?.company),
             employee.employmentDetails?.clientSite || "",
             joinedOn(employee),
@@ -387,6 +391,11 @@ export default function Employees() {
               <option key={option.value} value={option.value}>{option.label}</option>
             ))}
           </FormField>
+          <FormField label="Employment type" className="w-[170px]" value={type} onChange={(e) => setType(e.target.value)}>
+            <option value="">All</option>
+            {Object.entries(EMPLOYMENT_TYPES).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+            <option value="NONE">Not set</option>
+          </FormField>
           <FormField label="Account" className="w-[130px]" value={activeFilter} onChange={(e) => setActiveFilter(e.target.value)}>
             <option value="">All</option>
             <option value="true">Active</option>
@@ -412,7 +421,10 @@ export default function Employees() {
                 return (
                   <tr key={employee._id} className="table-row">
                     <td className="px-5 py-2.5"><Person name={name} detail={employee.employeeId || "ID not generated"} /></td>
-                    <td className="px-3 py-2.5">{employee.employmentDetails?.designation || "—"}</td>
+                    <td className="px-3 py-2.5">
+                      {employee.employmentDetails?.designation || "—"}
+                      <span className="block text-xs text-ink-500 dark:text-ink-300">{employmentType(employee.employmentDetails?.employmentType)}</span>
+                    </td>
                     <td className="px-3 py-2.5">
                       <span className="block text-ink-900 dark:text-ink-100">{companyName(employee.employmentDetails?.company)}</span>
                       <span className="block text-xs text-ink-500">{employee.employmentDetails?.clientSite || "—"}</span>

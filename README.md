@@ -128,14 +128,21 @@ on the Attendance page, but HR still has to submit it. Once a payslip is
 finalized, attendance and leave for that month are locked until HQ reopens it.
 
 HQ adds holidays under Settings > Holidays, for all companies or some. On a
-holiday the Attendance page fills in a paid day off, and HR changes the people
+holiday the Attendance page fills in a weekly off (WO), a paid day, and HR changes the people
 who worked.
 
 Every employee earns 1 paid leave day a month, starting with the joining month.
 Earned, sick and casual leave share it, and unused days carry forward until
 December. HQ changes this, and the usual weekly off day, under Settings >
 Company policy. Paid leave over the balance is refused; it can be requested, or
-approved, as unpaid leave.
+approved, as Leave Without Pay.
+
+The letters are P present, A absent (not informed), H half day, L on leave and WO
+weekly off. Sunday is the weekly off until HQ changes it. A half day also has a
+type: **LP** (loss of pay) or **PL** (paid leave for the other half). Marking PL
+makes a half-day leave request from the balance: approved at once when HQ marks
+it, waiting for HQ when Site HR does. If that leave is rejected or cancelled, the
+half day turns into LP.
 
 A leave request can be for half a day, with a document, a phone number and the
 person who covers the work. The signed leave form is a PDF.
@@ -146,10 +153,20 @@ Site HR enters, and leave from a site without a Site HR, waits for HQ.
 
 ### Duty schedule
 
-HR plans each person's shift, duty place and days off, for one day or for many
+HR plans each person's shift, work mode (on-site, remote or hybrid), duty place
+and weekly offs, for one day or for many
 people and days at once, and can copy the week before. The week prints as a PDF
 roster. Shift times are set by HQ under **Shift times**. Days with approved leave
-are skipped, and a planned day off is filled in on the Attendance page.
+are skipped, and a planned weekly off is filled in on the Attendance page.
+
+### Tasks and teams
+
+A task has a start and an end date, and up to 10 attachments: KPIs, notes, images,
+flow charts and other files (pictures, PDF, Office, CSV or text, 5 MB each). They
+are kept in `server/uploads/tasks`. **Delegate** hands a task to someone else with
+their own end date, and the task lists who had it before. The **Team** tab shows
+who reports to whom; the team of a person comes first when their task is
+delegated. Site HR sets this for their own site, HQ for everyone.
 
 ### Overtime
 
@@ -242,8 +259,9 @@ which is kept for reference only.
 1. An HQ admin sets each employee's monthly salary (Payroll > Salary setup).
 2. **Generate payslips** pays `monthly salary x paid days / days in the month`. A person added after the payslips were made gets one with **Generate missing payslip**.
    - Paid in full: present, weekly off, and leave marked in attendance that is
-     covered by an approved paid leave request. Half days count as half.
-   - Not paid: absent, unpaid or unapproved leave, and days nobody marked.
+     covered by an approved paid leave request. Half days count as half, or in full
+     with approved paid leave for the other half (PL).
+   - Not paid: absent, Leave Without Pay, unapproved leave, and days nobody marked.
    - PF is worked out on basic salary up to the limit in `payrollRules.js`:
      Rs 25,000 from 17 September 2026, Rs 15,000 before. September 2026 is worked
      out in two parts.

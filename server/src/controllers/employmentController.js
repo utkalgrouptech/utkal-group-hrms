@@ -1,6 +1,7 @@
 // Changes to an approved employee: corrected details and transfers. HQ only.
 import mongoose from "mongoose";
 import { COMPANY_CODES } from "../config/companies.js";
+import { EMPLOYMENT_TYPES, employmentType } from "../config/workOptions.js";
 import Attendance from "../models/Attendance.js";
 import Deduction from "../models/Deduction.js";
 import Duty from "../models/Duty.js";
@@ -37,6 +38,7 @@ const FIELDS = {
   "personalDetails.nextKin.name": "Next of kin",
   "personalDetails.nextKin.relationship": "Next of kin relationship",
   "personalDetails.nextKin.address": "Next of kin address",
+  "employmentDetails.employmentType": "Employment type",
   "otherDetails.personalEmailAddress": "Personal email",
   whatsappNumber: "WhatsApp number",
   ...Object.fromEntries(
@@ -93,6 +95,12 @@ export const correctDetails = handle(async (req, res) => {
     }
     if (field === "whatsappNumber" && text && !whatsappNumber(text)) {
       throw new HttpError(400, "The WhatsApp number must have 10 digits");
+    }
+    if (field === "employmentDetails.employmentType") {
+      if (!Object.hasOwn(EMPLOYMENT_TYPES, text)) throw new HttpError(400, "Please choose the employment type");
+      employee.set(field, text);
+      changes.push({ label, from: employmentType(before), to: employmentType(text) });
+      continue;
     }
     if (field === "personalDetails.name" && !text) throw new HttpError(400, "Name is required");
 

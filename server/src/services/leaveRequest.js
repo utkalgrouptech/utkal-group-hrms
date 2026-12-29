@@ -18,7 +18,7 @@ const monthName = (month) =>
 
 // Refuses paid leave beyond the monthly allowance. A new request also counts
 // the requests still waiting; an approval counts only approved leave.
-export const assertLeaveAvailable = async (employee, leave, statuses) => {
+export const assertLeaveAvailable = async (employee, leave, statuses, instead = "Use Leave Without Pay for the rest.") => {
   const [policy, others] = await Promise.all([
     getPolicy(),
     Leave.find({
@@ -46,7 +46,7 @@ export const assertLeaveAvailable = async (employee, leave, statuses) => {
   const { available, month } = shortage;
   throw new HttpError(
     409,
-    `${available === 0 ? "No paid leave is" : `Only ${available} day${available === 1 ? "" : "s"} of paid leave ${available === 1 ? "is" : "are"}`} available for ${monthName(month)}. Use unpaid leave for the rest.`
+    `${available === 0 ? "No paid leave is" : `Only ${available} day${available === 1 ? "" : "s"} of paid leave ${available === 1 ? "is" : "are"}`} available for ${monthName(month)}. ${instead}`
   );
 };
 
@@ -91,7 +91,7 @@ export const requestLeave = async (employee, values, by) => {
   }
   const dates = await datesToCharge({ employee, startDate, endDate, policy: await getPolicy() });
   if (!dates.length) throw new HttpError(400, "These are all days off, so no leave is needed");
-  await assertLeaveAvailable(employee, { type, startDate, endDate, dates, halfDay }, ["PENDING", "APPROVED"]);
+  await assertLeaveAvailable(employee, { type, startDate, endDate, dates, halfDay }, ["PENDING", "APPROVED"], by.fromAttendance ? "Choose LP." : undefined);
 
   return Leave.create({
     ...employeeSnapshot(employee),

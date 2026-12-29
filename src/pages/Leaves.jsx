@@ -33,7 +33,7 @@ const LEAVE_TYPES = [
   { value: "EARNED", label: "Earned leave" },
   { value: "SICK", label: "Sick leave" },
   { value: "CASUAL", label: "Casual leave" },
-  { value: "UNPAID", label: "Unpaid leave" },
+  { value: "UNPAID", label: "Leave Without Pay" },
 ];
 const typeLabel = (value) => LEAVE_TYPES.find((t) => t.value === value)?.label || value;
 
@@ -272,11 +272,11 @@ export default function Leaves() {
               icon="users"
             />
             <StatCard label="Paid days used" value={insights?.paidDays} note={insights && `Of ${insights.earned} earned in ${year}`} icon="calendar" />
-            <StatCard label="Unpaid days" value={insights?.unpaidDays} note={`In ${year}`} icon="wallet" />
+            <StatCard label="Leave Without Pay" value={insights?.unpaidDays} note={`Days in ${year}`} icon="wallet" />
           </div>
 
           {insights && (
-            <LeaveTimeline start={insights.window.start} end={insights.window.end} away={insights.away} typeName={shortType} />
+            <LeaveTimeline start={insights.window.start} end={insights.window.end} away={insights.away} typeName={(type) => (type === "UNPAID" ? "LWP" : shortType(type))} />
           )}
 
           <Panel
@@ -331,7 +331,7 @@ export default function Leaves() {
                           )}
                           {pending && (leave.askedByEmployee || isHQ) && (
                             <p className="truncate text-xs text-ink-500 dark:text-ink-300">
-                              {leave.askedByEmployee ? "Asked by the employee" : `Entered by ${leave.requestedBy?.name || "HR"}`}
+                              {leave.askedByEmployee ? "Asked by the employee" : leave.fromAttendance ? `Half day marked by ${leave.requestedBy?.name || "HR"}` : `Entered by ${leave.requestedBy?.name || "HR"}`}
                               {isHQ && leave.waitsFor === "SITE_HR" ? ", with Site HR" : ""}
                             </p>
                           )}
@@ -341,7 +341,7 @@ export default function Leaves() {
                           {status !== "PENDING" ? (
                             <Pill tone={tone}>{label}</Pill>
                           ) : leave.type === "UNPAID" ? (
-                            <Pill>Unpaid leave</Pill>
+                            <Pill>Without pay</Pill>
                           ) : extra ? (
                             <Pill tone={extra.leftAfter < 0 ? "red" : extra.leftAfter <= 1 ? "orange" : "green"}>
                               {extra.leftAfter < 0 ? `${plural(-extra.leftAfter, "day")} over` : `${plural(extra.leftAfter, "day")} left`}
@@ -413,13 +413,13 @@ export default function Leaves() {
             <ChartCard
               title="Leave taken"
               subtitle="Days each month"
-              columns={["Month", "Paid", "Unpaid"]}
+              columns={["Month", "Paid", "Without pay"]}
               rows={(insights?.months || []).some((row) => row.paid || row.unpaid) ? insights.months.map((row) => [fullMonth(row.month), row.paid, row.unpaid]) : []}
               empty={insights ? "Approved leave appears here." : "Loading..."}
             >
               <ColumnChart
                 data={insights?.months}
-                series={[["paid", "Paid"], ["unpaid", "Unpaid"]]}
+                series={[["paid", "Paid"], ["unpaid", "Without pay"]]}
                 stacked
                 formatX={shortMonth}
                 formatTip={fullMonth}
@@ -533,7 +533,7 @@ export default function Leaves() {
                 <BalanceLine balance={balance} deciding />
                 <label className="mt-3 flex items-center gap-2 text-ink-700 dark:text-ink-200">
                   <input type="checkbox" checked={asUnpaid} onChange={(e) => setAsUnpaid(e.target.checked)} />
-                  Approve as unpaid leave
+                  Approve as Leave Without Pay
                 </label>
               </div>
             )}

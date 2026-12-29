@@ -12,7 +12,7 @@ const WEEKDAYS = [[1, "Mon"], [2, "Tue"], [3, "Wed"], [4, "Thu"], [5, "Fri"], [6
 export default function AssignDuties({ people, chosen = [], shifts, posts, from, to, onClose, onDone }) {
   const [ids, setIds] = useState(() => new Set(chosen));
   const [search, setSearch] = useState("");
-  const [form, setForm] = useState({ shift: "", post: "", note: "", startDate: from, endDate: to });
+  const [form, setForm] = useState({ shift: "", workMode: "ONSITE", post: "", note: "", startDate: from, endDate: to });
   const [weekdays, setWeekdays] = useState(() => WEEKDAYS.map(([day]) => day));
   const [replace, setReplace] = useState(false);
   const [saving, setSaving] = useState(false);

@@ -17,7 +17,7 @@ export default function StatusStrip({ counts, unmarked }) {
           ) : null
         )}
       </div>
-      <dl className="mt-4 grid grid-cols-3 gap-3 sm:grid-cols-[repeat(auto-fit,minmax(72px,1fr))]">
+      <dl className="mt-4 grid grid-cols-3 gap-3 sm:grid-cols-[repeat(auto-fit,minmax(140px,1fr))]">
         {items.map((item) => (
           <div key={item.label} className="flex flex-col-reverse justify-end">
             <dt className="flex items-center gap-1.5 text-xs text-ink-600 dark:text-ink-300">

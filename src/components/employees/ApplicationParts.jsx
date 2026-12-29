@@ -26,6 +26,7 @@ export const stillNeeded = ({ form, company, site, requiredDocuments, hasDocumen
     ["job", "Company", company],
     ["job", "Client site", site.trim()],
     ["job", "Designation", form.employmentDetails.designation.trim()],
+    ["job", "Employment type", form.employmentDetails.employmentType],
     ["personal", "Full name", personal.name.trim()],
     ["personal", "Date of joining", personal.dateOfJoining],
     ["personal", "Date of birth", personal.dob],

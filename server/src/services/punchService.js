@@ -7,6 +7,7 @@ import Punch from "../models/Punch.js";
 import { addDays, isValidDate, joiningDate, todayIST } from "../utils/dates.js";
 import { employeeSnapshot, toEmployeeFilter } from "../utils/scope.js";
 import { minutesBetween } from "./overtimeService.js";
+import { settleHalfDay } from "./halfDay.js";
 import { findPayslipLocks } from "./payrollLock.js";
 
 // Older punches are kept, but do not change attendance by themselves.
@@ -141,14 +142,16 @@ export const applyPunches = async (pairs) => {
         : policy.normalHours * 60;
       const status = times.worked !== null && times.worked < normal / 2 && day < today ? "HALF_DAY" : "PRESENT";
       const { checkIn, checkOut } = times;
+      const halfDayType =
+        status !== "HALF_DAY" ? "" : record?.halfDayType || (await settleHalfDay({ employee: person, date: day }));
 
       if (!record) {
-        await Attendance.create({ ...employeeSnapshot(person), attendanceDate: day, status, checkIn, checkOut, source: "MACHINE" })
+        await Attendance.create({ ...employeeSnapshot(person), attendanceDate: day, status, halfDayType, checkIn, checkOut, source: "MACHINE" })
           // Marked by hand at the same moment: that one stays.
           .catch((error) => { if (error.code !== 11000) throw error; });
         written += 1;
       } else if (record.source === "MACHINE") {
-        record.set({ status, checkIn, checkOut });
+        record.set({ status, halfDayType, checkIn, checkOut });
         if (record.isModified()) {
           await record.save();
           written += 1;

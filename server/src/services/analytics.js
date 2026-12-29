@@ -5,7 +5,10 @@ import { addDays, daysInMonth, joiningDate, todayIST } from "../utils/dates.js";
 import { toEmployeeFilter } from "../utils/scope.js";
 
 export const STATUSES = ["PRESENT", "ABSENT", "HALF_DAY", "LEAVE", "WEEKLY_OFF"];
-const LETTERS = { PRESENT: "P", ABSENT: "A", HALF_DAY: "H", LEAVE: "L", WEEKLY_OFF: "W" };
+const LETTERS = { PRESENT: "P", ABSENT: "A", HALF_DAY: "H", LEAVE: "L", WEEKLY_OFF: "WO" };
+// "H-PL" and "H-LP" once the type of a half day is chosen
+const letterOf = ({ status, halfDayType }) =>
+  status === "HALF_DAY" && halfDayType ? `H-${halfDayType}` : LETTERS[status];
 
 export const statusCounts = Object.fromEntries(
   STATUSES.map((status) => [status, { $sum: { $cond: [{ $eq: ["$status", status] }, 1, 0] } }])
@@ -186,7 +189,7 @@ export const monthRegister = async (scope, month) => {
   const end = last < today ? last : today;
 
   const records = await Attendance.find({ ...scope, attendanceDate: { $gte: start, $lte: last } })
-    .select("employee attendanceDate status")
+    .select("employee attendanceDate status halfDayType")
     .lean();
   const workedHere = new Set(records.map((record) => String(record.employee)));
 
@@ -214,7 +217,7 @@ export const monthRegister = async (scope, month) => {
     : [];
   const key = (record) => `${record.employee}|${record.attendanceDate}`;
   const letters = new Map(elsewhere.map((record) => [key(record), ""]));
-  records.forEach((record) => letters.set(key(record), LETTERS[record.status]));
+  records.forEach((record) => letters.set(key(record), letterOf(record)));
 
   const size = daysInMonth(month);
   return people
@@ -230,7 +233,7 @@ export const monthRegister = async (scope, month) => {
         const expected = belongsHere && date <= end && employedOn(person, date);
         return expected ? "?" : "";
       });
-      const count = (letter) => days.filter((day) => day === letter).length;
+      const count = (letter) => days.filter((day) => day.split("-")[0] === letter).length;
       const totals = Object.fromEntries(STATUSES.map((status) => [status, count(LETTERS[status])]));
 
       return {

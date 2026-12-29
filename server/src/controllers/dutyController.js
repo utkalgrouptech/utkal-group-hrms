@@ -1,5 +1,6 @@
 // Shifts and the duty schedule. Site HR plans for their own site.
 import mongoose from "mongoose";
+import { WORK_MODES } from "../config/workOptions.js";
 import Duty from "../models/Duty.js";
 import Employee from "../models/Employee.js";
 import Exit from "../models/Exit.js";
@@ -116,9 +117,9 @@ const readSchedule = async (admin, query) => {
         joined: joiningDate(person),
         lastDay: mine(exits)[0]?.lastWorkingDay || "",
         duties: Object.fromEntries(
-          mine(duties).map(({ _id, date, off, shift, shiftName, startTime, endTime, post, note }) => [
+          mine(duties).map(({ _id, date, off, shift, shiftName, startTime, endTime, workMode = "ONSITE", post, note }) => [
             date,
-            { _id, off, shift, shiftName, startTime, endTime, post, note },
+            { _id, off, shift, shiftName, startTime, endTime, workMode, post, note },
           ])
         ),
         leave: Object.fromEntries(
@@ -170,6 +171,8 @@ export const assignDuties = handle(async (req, res) => {
     shift = await Shift.findOne({ _id: shiftId, isActive: true }).lean();
     if (!shift) throw new HttpError(404, "This shift is no longer in the list");
   }
+  const { workMode = "ONSITE" } = req.body;
+  if (!Object.hasOwn(WORK_MODES, String(workMode))) throw new HttpError(400, "Please choose on-site, remote or hybrid");
   const post = off ? "" : text(req.body.post, "Duty place", 80);
   const note = text(req.body.note, "Note", 200);
 
@@ -219,6 +222,7 @@ export const assignDuties = handle(async (req, res) => {
                 startTime: shift?.startTime || "",
                 endTime: shift?.endTime || "",
                 breakMinutes: shift?.breakMinutes || 0,
+                workMode: off ? "ONSITE" : workMode,
                 post,
                 note,
                 assignedBy: req.admin._id,

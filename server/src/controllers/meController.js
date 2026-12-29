@@ -3,6 +3,7 @@
 // from the browser, so nobody can open another person's records.
 import bcrypt from "bcryptjs";
 import { companyName } from "../config/companies.js";
+import { workMode } from "../config/workOptions.js";
 import { createEmployeeToken } from "../middleware/employeeAuth.js";
 import { clearFailedLogins } from "../middleware/loginLimiter.js";
 import Admin from "../models/Admin.js";
@@ -142,6 +143,7 @@ export const getHome = handle(async (req, res) => {
         shift: duty?.shiftName || "",
         start: duty?.startTime || "",
         end: duty?.endTime || "",
+        mode: duty?.shiftName ? workMode(duty.workMode) : "",
         post: duty?.post || "",
       };
     }),

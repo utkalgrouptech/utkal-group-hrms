@@ -74,6 +74,11 @@ const findDuplicate = (employee) => {
   }).select("employeeId employmentDetails.company employmentDetails.clientSite");
 };
 
+// The same, and what is asked only since people were first added
+export const findSubmissionProblem = async (employee) =>
+  (await findApplicationProblem(employee)) ||
+  (employee.employmentDetails?.employmentType ? "" : "Please choose the employment type");
+
 // Why this application cannot be submitted yet, or "" when it is ready.
 export const findApplicationProblem = async (employee) => {
   const problem = detailsProblem(employee);

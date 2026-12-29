@@ -53,7 +53,7 @@ export const siteDayInsights = handle(async (req, res) => {
 
   const [records, staff] = await Promise.all([
     Attendance.find({ ...scope, attendanceDate: date })
-      .select("employeeId employeeName status checkIn checkOut remarks")
+      .select("employeeId employeeName status halfDayType checkIn checkOut remarks")
       .lean(),
     Employee.find({ ...toEmployeeFilter(scope), status: "APPROVED" })
       .select("employeeId personalDetails.name personalDetails.dateOfJoining employmentDetails isActive deactivatedAt earlierService")

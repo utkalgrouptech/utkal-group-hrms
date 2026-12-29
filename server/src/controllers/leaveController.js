@@ -15,6 +15,7 @@ import { leaveBalance } from "../services/leaveBalance.js";
 import { leaveDates } from "../services/leaveDays.js";
 import { createLeavePdf } from "../services/leavePdf.js";
 import { assertLeaveAvailable, requestLeave, sitesWithHR, waitsFor } from "../services/leaveRequest.js";
+import { followLeave } from "../services/halfDay.js";
 import { assertLeaveUnlocked } from "../services/payrollLock.js";
 import {
   assertObjectId,
@@ -134,7 +135,7 @@ export const reviewLeave = handle(async (req, res) => {
     throw new HttpError(403, "Only HQ can decide this request");
   }
   const { status, remarks = "" } = req.body;
-  // A request that is over the allowance can be approved as unpaid leave.
+  // A request that is over the allowance can be approved as Leave Without Pay.
   const asUnpaid = status === "APPROVED" && req.body.asUnpaid === true;
 
   if (!["APPROVED", "REJECTED"].includes(status)) {
@@ -167,6 +168,7 @@ export const reviewLeave = handle(async (req, res) => {
   );
   if (!leave) throw new HttpError(409, "This request is no longer pending");
 
+  await followLeave(leave, req.admin._id);
   const corrected = status === "APPROVED" ? await correctAbsence(leave, req.admin) : 0;
   res.json({
     success: true,
@@ -199,6 +201,7 @@ export const cancelLeave = handle(async (req, res) => {
     { returnDocument: "after" }
   );
   if (!leave) throw new HttpError(409, "This request cannot be cancelled");
+  await followLeave(leave, req.admin._id);
 
   const marked = await Attendance.countDocuments({
     employee: leave.employee,

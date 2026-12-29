@@ -28,7 +28,8 @@ export const createPayslipPdf = (slip) => {
   const deductions = [
     ["Provident Fund (PF)", slip.pf],
     ["ESI", slip.esi],
-    ["Professional tax", slip.professionalTax],
+    // Not everyone pays it
+    ...(slip.professionalTax ? [["Professional Tax", slip.professionalTax]] : []),
     ...(slip.deductionItems || []).map((item) => [item.label, item.amount]),
     ["Other deductions", slip.otherDeductions],
   ];

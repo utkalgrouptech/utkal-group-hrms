@@ -68,7 +68,7 @@ export const saveSalary = handle(async (req, res) => {
     basic: amount(basic, "Basic salary"),
     hra: amount(hra, "HRA"),
     otherAllowances: amount(otherAllowances, "Other allowances"),
-    professionalTax: amount(professionalTax, "Professional tax"),
+    professionalTax: amount(professionalTax, "Professional Tax"),
     pfEnabled: req.body.pfEnabled === true,
     esiEnabled: req.body.esiEnabled === true,
     updatedBy: req.admin._id,

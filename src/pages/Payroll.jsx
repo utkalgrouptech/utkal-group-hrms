@@ -35,7 +35,6 @@ const SALARY_FIELDS = [
   ["basic", "Basic (₹ per month)"],
   ["hra", "HRA (₹)"],
   ["otherAllowances", "Other allowances (₹)"],
-  ["professionalTax", "Professional tax (₹)"],
 ];
 
 const query = (values) =>
@@ -228,7 +227,7 @@ function Payslips({ month, company, isHQ, isAccounts }) {
           tone={insights?.withoutSalary ? "warn" : undefined}
           icon="users"
         />
-        <StatCard label="Unpaid days" value={data && unpaid} note="Absent, unpaid or not marked" tone={unpaid ? "bad" : undefined} icon="alert" />
+        <StatCard label="Unpaid days" value={data && unpaid} note="Absent, leave without pay or not marked" tone={unpaid ? "bad" : undefined} icon="alert" />
       </div>
 
       {isHQ && (
@@ -472,13 +471,13 @@ function Payslips({ month, company, isHQ, isAccounts }) {
 function PayslipDialog({ slip, canEdit, busy, error, onEdit, onSave, onClose, onReopen, onDownload, onSendFile }) {
   const parts = [
     ["Earnings", "grossEarnings", [["basic", "Basic"], ["hra", "HRA"], ["otherAllowances", "Other allowances"], slip.overtimePay > 0 && ["overtimePay", `Overtime (${slip.overtimeHours} h)`], ["bonus", "Bonus"]]],
-    ["Deductions", "totalDeductions", [["pf", "PF"], ["esi", "ESI"], ["professionalTax", "Professional tax"], ...(slip.deductionItems || []).map((item, index) => [`item${index}`, item.label, item.amount]), ["otherDeductions", "Other deductions"]]],
+    ["Deductions", "totalDeductions", [["pf", "PF"], ["esi", "ESI"], slip.professionalTax > 0 && ["professionalTax", "Professional Tax"], ...(slip.deductionItems || []).map((item, index) => [`item${index}`, item.label, item.amount]), ["otherDeductions", "Other deductions"]]],
   ];
   // What is typed below is not in the totals until it is saved
   const [saved] = useState(slip);
   const days = [
-    ["Present", slip.presentDays], ["Half days", slip.halfDays], ["Day off", slip.weeklyOffs], ["Paid leave", slip.paidLeaveDays],
-    ["Unpaid leave", slip.unpaidLeaveDays], ["Absent", slip.absentDays], ["Not marked", slip.unmarkedDays],
+    ["Present", slip.presentDays], ["Half days", slip.halfDays], ["Weekly off", slip.weeklyOffs], ["Paid leave", slip.paidLeaveDays],
+    ["Leave Without Pay", slip.unpaidLeaveDays], ["Absent", slip.absentDays], ["Not marked", slip.unmarkedDays],
   ].filter(([, count]) => count > 0);
 
   return (
@@ -569,7 +568,8 @@ function Salaries({ company }) {
       basic: row.salary?.basic ?? "",
       hra: row.salary?.hra ?? 0,
       otherAllowances: row.salary?.otherAllowances ?? 0,
-      professionalTax: row.salary?.professionalTax ?? 0,
+      professionalTax: row.salary?.professionalTax || "",
+      taxEnabled: row.salary?.professionalTax > 0,
       pfEnabled: row.salary?.pfEnabled ?? false,
       esiEnabled: row.salary?.esiEnabled ?? false,
     });
@@ -582,6 +582,7 @@ function Salaries({ company }) {
       setFormError("");
       await api.put(`/payroll/salaries/${form.row.employee}`, {
         ...Object.fromEntries(SALARY_FIELDS.map(([key]) => [key, Number(form[key])])),
+        professionalTax: form.taxEnabled ? Number(form.professionalTax) : 0,
         pfEnabled: form.pfEnabled,
         esiEnabled: form.esiEnabled,
       });
@@ -612,7 +613,7 @@ function Salaries({ company }) {
                 <th className="px-3 py-3 text-right">HRA</th>
                 <th className="px-3 py-3 text-right">Other allowances</th>
                 <th className="px-3 py-3 text-right">Monthly gross</th>
-                <th className="px-3 py-3">PF / ESI</th>
+                <th className="px-3 py-3">Deducts</th>
                 <th className="px-5 py-3"><span className="sr-only">Actions</span></th>
               </tr>
             </thead>
@@ -628,7 +629,7 @@ function Salaries({ company }) {
                         <td data-label="HRA" className="px-3 py-2.5 text-right">{inr(s.hra)}</td>
                         <td data-label="Other" className="px-3 py-2.5 text-right">{inr(s.otherAllowances)}</td>
                         <td data-label="Gross" className="px-3 py-2.5 text-right font-semibold text-ink-900 dark:text-white">{inr(s.basic + s.hra + s.otherAllowances)}</td>
-                        <td data-label="Deducts" className="px-3 py-2.5">{[s.pfEnabled && "PF", s.esiEnabled && "ESI"].filter(Boolean).join(", ") || "—"}</td>
+                        <td data-label="Deducts" className="px-3 py-2.5">{[s.pfEnabled && "PF", s.esiEnabled && "ESI", s.professionalTax > 0 && "Professional Tax"].filter(Boolean).join(", ") || "—"}</td>
                       </>
                     ) : (
                       <td colSpan={5} className="px-3 py-2.5"><Pill tone="orange">Salary not set</Pill></td>
@@ -669,12 +670,15 @@ function Salaries({ company }) {
                 <FormField key={key} label={label} type="number" min={key === "basic" ? 1 : 0} step="1" required value={form[key]} onChange={(event) => setForm({ ...form, [key]: event.target.value })} />
               ))}
             </div>
-            {[["pfEnabled", "Deduct Provident Fund (PF)"], ["esiEnabled", "Deduct ESI"]].map(([key, label]) => (
+            {[["pfEnabled", "Deduct Provident Fund (PF)"], ["esiEnabled", "Deduct ESI"], ["taxEnabled", "Deduct Professional Tax"]].map(([key, label]) => (
               <label key={key} className="flex min-h-10 items-center gap-2.5 text-sm text-ink-700 dark:text-ink-200">
                 <input type="checkbox" checked={form[key]} onChange={(event) => setForm({ ...form, [key]: event.target.checked })} />
                 {label}
               </label>
             ))}
+            {form.taxEnabled && (
+              <FormField label="Professional Tax (₹ per month)" type="number" min="1" step="1" required value={form.professionalTax} onChange={(event) => setForm({ ...form, professionalTax: event.target.value })} />
+            )}
             <p className="text-xs text-ink-500 dark:text-ink-300">
               Payslips already finalized are not affected. Recalculate drafts to use the new salary.
             </p>

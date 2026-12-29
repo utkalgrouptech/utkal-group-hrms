@@ -27,6 +27,8 @@ const leaveSchema = new mongoose.Schema(
     requestedBy: adminRef,
     // Sent from the employee's own login; their Site HR decides it
     askedByEmployee: { type: Boolean, default: false },
+    // Made because a half day was marked as paid leave in attendance
+    fromAttendance: { type: Boolean, default: false },
     reviewedBy: adminRef,
     reviewedAt: { type: Date, default: null },
     cancelReason: { type: String, trim: true, default: "", maxlength: 500 },

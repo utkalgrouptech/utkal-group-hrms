@@ -13,6 +13,7 @@ import Pager from "../components/ui/Pager";
 import Panel from "../components/ui/Panel";
 import Person from "../components/ui/Person";
 import StatCard from "../components/ui/StatCard";
+import { WORK_MODES, workMode } from "../data/workOptions";
 import { isHQ as checkHQ, useAuth } from "../context/AuthContext";
 import useApi from "../hooks/useApi";
 import useWhatsApp from "../hooks/useWhatsApp";
@@ -36,7 +37,7 @@ function Cell({ person, date, today, onOpen }) {
   const leave = person.leave[date];
   const away = date < person.joined || (person.lastDay && date > person.lastDay);
   const closed = date < today || away || leave === "FULL";
-  const base = "flex h-[58px] w-full flex-col items-center justify-center overflow-hidden rounded-lg px-1 text-center text-[11px] leading-[15px]";
+  const base = "flex h-[72px] w-full flex-col items-center justify-center overflow-hidden rounded-lg px-1 text-center text-[11px] leading-[15px]";
 
   let look = "border border-dashed border-ink-200 text-ink-500 dark:border-ink-700 dark:text-ink-300";
   let text = closed ? "–" : <Icon name="plus" size={14} />;
@@ -50,14 +51,15 @@ function Cell({ person, date, today, onOpen }) {
     words = "on approved leave";
   } else if (duty?.off) {
     look = "bg-ink-100 font-medium text-ink-600 dark:bg-ink-800 dark:text-ink-300";
-    text = words = "Day off";
+    text = words = "Weekly off";
   } else if (duty) {
     look = shade(duty.startTime);
-    words = `${duty.shiftName}, ${duty.startTime} to ${duty.endTime}${duty.post ? `, ${duty.post}` : ""}`;
+    words = `${duty.shiftName}, ${duty.startTime} to ${duty.endTime}, ${workMode(duty.workMode)}${duty.post ? `, ${duty.post}` : ""}`;
     text = (
       <>
         <span className="max-w-full truncate text-xs font-semibold">{duty.shiftName}</span>
         <span className="whitespace-nowrap">{duty.startTime}–{duty.endTime}</span>
+        <span className={duty.workMode === "ONSITE" ? "" : "font-semibold"}>{workMode(duty.workMode)}</span>
         {(duty.post || leave) && <span className="max-w-full truncate">{leave ? "Half-day leave" : duty.post}</span>}
       </>
     );
@@ -85,7 +87,8 @@ function Cover({ people, date }) {
     if (!duty || duty.off || person.leave[date] === "FULL") return;
     const key = `${duty.startTime} ${duty.shiftName} ${duty.endTime}`;
     if (!shifts.has(key)) shifts.set(key, { ...duty, names: [] });
-    shifts.get(key).names.push(duty.post ? `${person.employeeName} (${duty.post})` : person.employeeName);
+    const about = [duty.workMode !== "ONSITE" && workMode(duty.workMode), duty.post].filter(Boolean).join(", ");
+    shifts.get(key).names.push(about ? `${person.employeeName} (${about})` : person.employeeName);
   });
   const rows = [...shifts.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([key, shift]) => ({ key, ...shift }));
 
@@ -139,6 +142,10 @@ export default function DutySchedule() {
   const count = (test) => (data ? people.filter((person) => works(person, chosenDay) && test(person)).length : undefined);
   const away = (person) => person.leave[chosenDay] === "FULL";
   const onDuty = count((person) => !away(person) && person.duties[chosenDay] && !person.duties[chosenDay].off);
+  const modes = Object.entries(WORK_MODES)
+    .map(([key, label]) => [label, count((person) => !away(person) && person.duties[chosenDay]?.shift && person.duties[chosenDay].workMode === key)])
+    .filter(([, number]) => number)
+    .map(([label, number]) => `${number} ${label.toLowerCase()}`);
   const openDates = dates.filter((date) => date >= today);
   const gaps = openDates.reduce(
     (total, date) => total + people.filter((person) => works(person, date) && !person.duties[date] && person.leave[date] !== "FULL").length,
@@ -198,7 +205,7 @@ export default function DutySchedule() {
 
       <div className="grid grid-cols-2 gap-4 xl:grid-cols-4">
         <StatCard label="On duty" value={onDuty} note={chosenDay === today ? "Today" : `${weekday(chosenDay)}, ${shortDay(chosenDay)}`} icon="users" />
-        <StatCard label="Day off" value={count((person) => !away(person) && person.duties[chosenDay]?.off)} note="The same day" icon="moon" />
+        <StatCard label="Weekly off" value={count((person) => !away(person) && person.duties[chosenDay]?.off)} note="The same day" icon="moon" />
         <StatCard label="On leave" value={count(away)} note="Approved leave" icon="calendar" />
         <StatCard label="Not planned" value={data && gaps} note={!openDates.length ? "This week is over" : gaps ? "Days still open this week" : "This week is complete"} tone={gaps ? "warn" : "good"} icon="alert" />
       </div>
@@ -288,7 +295,7 @@ export default function DutySchedule() {
       {data && (
         <Panel
           title={`Who is on duty, ${weekday(chosenDay)} ${shortDay(chosenDay)}`}
-          subtitle={plural(onDuty, "person", "people")}
+          subtitle={[plural(onDuty, "person", "people"), ...modes].join(" · ")}
           action={
             <FormField label="Day" className="w-[150px]" value={chosenDay} onChange={(event) => setDay(event.target.value)}>
               {dates.map((date) => <option key={date} value={date}>{date === today ? "Today" : `${weekday(date)}, ${shortDay(date)}`}</option>)}

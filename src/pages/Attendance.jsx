@@ -13,7 +13,8 @@ import Modal from "../components/ui/Modal";
 import Panel from "../components/ui/Panel";
 import Person from "../components/ui/Person";
 import { isHQ as checkHQ, useAuth } from "../context/AuthContext";
-import { ATTENDANCE } from "../data/attendance";
+import { ATTENDANCE, HALF_DAY_TYPES } from "../data/attendance";
+import { EMPLOYMENT_TYPES, employmentType, workMode } from "../data/workOptions";
 import useApi from "../hooks/useApi";
 import { addDays, errorMessage, formatDay, percent, plural, todayStr, weekday } from "../utils/format";
 import api from "../api/axios";
@@ -64,6 +65,37 @@ function StatusButtons({ name, value, disabled, onChange }) {
   );
 }
 
+// Whether the other half of a half day is paid leave or not paid
+function HalfDayType({ name, value, left, onChange }) {
+  return (
+    <div className="mt-1.5">
+      <div role="group" aria-label={`Half day of ${name}`} className="flex gap-1.5">
+        {Object.entries(HALF_DAY_TYPES).map(([key, label]) => (
+          <button
+            key={key}
+            type="button"
+            aria-pressed={value === key}
+            onClick={() => onChange(key)}
+            className={`h-9 flex-1 whitespace-nowrap rounded-lg border px-1 text-[11px] font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 xl:h-7 ${
+              value === key
+                ? "border-[#B94F00] bg-[#FEE3CB] text-[#9A4300] dark:bg-amber-950 dark:text-amber-300"
+                : "border-ink-200 text-ink-600 hover:bg-brand-50 dark:border-ink-700 dark:text-ink-300 dark:hover:bg-ink-800"
+            }`}
+          >
+            <strong>{key}</strong> {label}
+          </button>
+        ))}
+      </div>
+      {value === "PL" && left !== undefined && (
+        <p className={`mt-1 text-[11px] ${left < 0.5 ? "font-medium text-red-700 dark:text-red-300" : "text-ink-500 dark:text-ink-300"}`}>
+          {left < 0.5 ? "No paid leave left" : `${plural(left, "paid day")} left`}
+        </p>
+      )}
+    </div>
+  );
+}
+const LEAVE_NAMES = { EARNED: "Earned leave", SICK: "Sick leave", CASUAL: "Casual leave", UNPAID: "Leave Without Pay" };
+
 const COLUMNS = "xl:grid xl:grid-cols-[minmax(200px,1.4fr)_212px_112px_112px_minmax(120px,1fr)_84px] xl:items-center xl:gap-3";
 
 export default function Attendance() {
@@ -81,6 +113,7 @@ export default function Attendance() {
   const [company, setCompany] = useState(params.get("company") || "");
   const [search, setSearch] = useState(params.get("search") || "");
   const [statusFilter, setStatusFilter] = useState("ALL");
+  const [typeFilter, setTypeFilter] = useState("");
   const [holiday, setHoliday] = useState("");
   const [touched, setTouched] = useState(false); // something chosen but not submitted
   const [openId, setOpenId] = useState(""); // times and note, unfolded on a phone
@@ -142,7 +175,7 @@ export default function Attendance() {
       // The weekly off, holidays, planned days off and approved leave are filled
       // in; HR still checks and submits. A planned duty wins over the weekly off.
       setHoliday(holidays.map(({ name }) => name).join(", "));
-      setOnLeave(new Map(leaves.map((leave) => [String(leave.employee), leave.halfDay ? "half-day leave" : "approved leave"])));
+      setOnLeave(new Map(leaves.map((leave) => [String(leave.employee), `${LEAVE_NAMES[leave.type]}${leave.halfDay ? ", half day" : ""}`])));
       setDrafts({
         ...(isWeeklyOff &&
           Object.fromEntries(
@@ -162,7 +195,7 @@ export default function Attendance() {
             .map(([id]) => [id, { status: "WEEKLY_OFF" }])
         ),
         ...Object.fromEntries(
-          leaves.map((leave) => [String(leave.employee), { status: leave.halfDay ? "HALF_DAY" : "LEAVE" }])
+          leaves.map((leave) => [String(leave.employee), leave.halfDay ? { status: "HALF_DAY", halfDayType: leave.type === "UNPAID" ? "LP" : "PL" } : { status: "LEAVE" }])
         ),
       });
 
@@ -205,6 +238,8 @@ export default function Attendance() {
   const visibleEmployees = team.filter((employee) => {
     const status = statusOf(String(employee._id));
     if (statusFilter === "PENDING" ? status : statusFilter !== "ALL" && status !== statusFilter) return false;
+    const type = employee.employmentDetails?.employmentType || "NONE";
+    if (typeFilter && type !== typeFilter) return false;
     return [employee.personalDetails?.name, employee.employeeId, employee.employmentDetails?.clientSite].some(
       (text) => String(text || "").toLowerCase().includes(term)
     );
@@ -221,6 +256,13 @@ export default function Attendance() {
   const ready = unmarked.filter(({ _id }) => drafts[String(_id)]?.status);
   const withoutStatus = unmarked.length - ready.length;
   const rest = visibleEmployees.filter(({ _id }) => !statusOf(String(_id)));
+
+  // Paid leave left, needed only when someone has a half day
+  const someHalfDay = editing?.status === "HALF_DAY" || Object.values(drafts).some(({ status }) => status === "HALF_DAY");
+  const balances = useApi(someHalfDay ? `/leaves/balances?month=${selectedDate.slice(0, 7)}` : null);
+  const leftOf = new Map((balances.data?.balances || []).map((row) => [String(row.employee), row.available]));
+  // Leave already asked for this half day is part of the balance shown
+  const paidLeft = (id) => (onLeave.has(id) ? undefined : leftOf.get(id));
 
   const updateDraft = (employeeId, field, value) => {
     setTouched(true);
@@ -254,6 +296,7 @@ export default function Attendance() {
         return {
           employee: employee._id,
           status: draft.status,
+          ...(draft.status === "HALF_DAY" && { halfDayType: draft.halfDayType || "LP" }),
           checkIn: draft.checkIn || "",
           checkOut: draft.checkOut || "",
           remarks: draft.remarks || "",
@@ -291,6 +334,7 @@ export default function Attendance() {
 
       await api.put(`/attendance/${editing._id}`, {
         status: editing.status,
+        ...(editing.status === "HALF_DAY" && { halfDayType: editing.halfDayType || "LP" }),
         checkIn: editing.checkIn,
         checkOut: editing.checkOut,
         remarks: editing.remarks,
@@ -344,7 +388,7 @@ export default function Attendance() {
         </Notice>
       )}
       {holiday && !loading && (
-        <Notice type="warning">Holiday: {holiday}. People are filled in as a paid day off. Change the ones who worked.</Notice>
+        <Notice type="warning">Holiday: {holiday}. People are filled in as a paid day off (WO). Change the ones who worked.</Notice>
       )}
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
@@ -381,6 +425,9 @@ export default function Attendance() {
               {STATUSES.map((status) => (
                 <li key={status.value}><strong>{status.letter}</strong> {status.label}</li>
               ))}
+              {Object.entries(HALF_DAY_TYPES).map(([key, label]) => (
+                <li key={key}><strong>{key}</strong> {label} (half day)</li>
+              ))}
             </ul>
           </div>
           <div className="flex w-full flex-wrap items-end gap-2.5 sm:w-auto">
@@ -389,6 +436,11 @@ export default function Attendance() {
               <option value="ALL">Everyone</option>
               <option value="PENDING">No status yet</option>
               {STATUSES.map((status) => <option key={status.value} value={status.value}>{status.label}</option>)}
+            </select>
+            <select aria-label="Employment type" className="input !w-auto" value={typeFilter} onChange={(event) => setTypeFilter(event.target.value)}>
+              <option value="">All employment types</option>
+              {Object.entries(EMPLOYMENT_TYPES).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+              <option value="NONE">Type not set</option>
             </select>
             <span className="flex w-full gap-1 sm:w-auto">
               <button type="button" className="btn-soft flex-1" disabled={!rest.length} onClick={() => markRest("PRESENT")}>
@@ -431,8 +483,11 @@ export default function Attendance() {
                 <div className="mb-3 flex items-center justify-between gap-3 xl:mb-0">
                   <Person
                     name={name}
-                    detail={[employee.employeeId, isHQ && job.clientSite, onLeave.get(id)].filter(Boolean).join(" · ")}
-                    more={duties[id] && (duties[id].off ? "Day off planned" : `${duties[id].shiftName} ${duties[id].startTime}–${duties[id].endTime}`)}
+                    detail={[employee.employeeId, employmentType(job.employmentType), isHQ && job.clientSite].filter(Boolean).join(" · ")}
+                    more={[
+                      onLeave.get(id),
+                      duties[id] && (duties[id].off ? "Weekly off planned" : `${duties[id].shiftName} ${duties[id].startTime}–${duties[id].endTime}, ${workMode(duties[id].workMode)}`),
+                    ].filter(Boolean).join(" · ")}
                   />
                   {!existing && (
                     <button type="button" className="btn-ghost btn-small shrink-0 xl:hidden" aria-expanded={openId === id} onClick={() => setOpenId(openId === id ? "" : id)}>
@@ -440,7 +495,15 @@ export default function Attendance() {
                     </button>
                   )}
                 </div>
-                <StatusButtons name={name} value={draft.status || ""} disabled={Boolean(existing)} onChange={(status) => updateDraft(id, "status", status)} />
+                <div>
+                  <StatusButtons name={name} value={draft.status || ""} disabled={Boolean(existing)} onChange={(status) => updateDraft(id, "status", status)} />
+                  {draft.status === "HALF_DAY" &&
+                    (existing ? (
+                      existing.halfDayType && <p className="mt-1 text-xs text-ink-600 dark:text-ink-300"><strong>{existing.halfDayType}</strong> {HALF_DAY_TYPES[existing.halfDayType]}</p>
+                    ) : (
+                      <HalfDayType name={name} value={draft.halfDayType || "LP"} left={paidLeft(id)} onChange={(type) => updateDraft(id, "halfDayType", type)} />
+                    ))}
+                </div>
 
                 {existing ? (
                   <div className="mt-2.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-ink-600 dark:text-ink-300 xl:contents">
@@ -530,6 +593,20 @@ export default function Attendance() {
                 ))}
               </select>
             </div>
+            {editing.status === "HALF_DAY" && (
+              <div>
+                <p className="label">Other half of the day</p>
+                <HalfDayType
+                  name={editing.employeeName}
+                  value={editing.halfDayType || "LP"}
+                  left={editing.halfDayType === "PL" ? undefined : leftOf.get(String(getEmployeeId(editing)))}
+                  onChange={(halfDayType) => setEditing({ ...editing, halfDayType })}
+                />
+                <p className="mt-1.5 text-xs text-ink-500 dark:text-ink-300">
+                  Paid leave uses half a day of the balance.{isHQ ? "" : " HQ approves it."}
+                </p>
+              </div>
+            )}
             <div className="grid grid-cols-2 gap-3">
               {[["checkIn", "Check in"], ["checkOut", "Check out"]].map(([key, label]) => (
                 <div key={key}>

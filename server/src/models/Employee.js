@@ -1,5 +1,6 @@
 
 import mongoose from "mongoose";
+import { EMPLOYMENT_TYPES } from "../config/workOptions.js";
 import { COMPANY_CODES } from "../config/companies.js";
 
 const { Schema } = mongoose;
@@ -206,6 +207,9 @@ const employeeSchema = new Schema(
       trim: true,
     },
 
+    // The manager or supervisor of this person. HR sets it on the Tasks page.
+    reportsTo: { type: Schema.Types.ObjectId, ref: "Employee", default: null },
+
     plantEmployeeCode: {
   type: String,
   trim: true,
@@ -315,6 +319,8 @@ const employeeSchema = new Schema(
 
   joinedAt: String,
   designation: String,
+  // Empty for people added before it was asked
+  employmentType: { type: String, enum: ["", ...Object.keys(EMPLOYMENT_TYPES)], default: "" },
   clientSite: String,
   siteLocation: String,
   offerLetterDate: Date,

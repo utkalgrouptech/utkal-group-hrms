@@ -14,7 +14,7 @@ const policySchema = new mongoose.Schema(
     // Unused leave moves to the next month, until December.
     carryForward: { type: Boolean, default: true },
     // 0 = Sunday ... 6 = Saturday. null = it differs from person to person.
-    weeklyOffDay: { type: Number, default: null, min: 0, max: 6 },
+    weeklyOffDay: { type: Number, default: 0, min: 0, max: 6 },
     // When off, weekly offs and holidays inside a leave are not taken from the balance.
     leaveCountsOffDays: { type: Boolean, default: true },
 

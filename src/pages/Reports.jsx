@@ -13,7 +13,7 @@ import Person from "../components/ui/Person";
 import StatCard from "../components/ui/StatCard";
 import Tabs from "../components/ui/Tabs";
 import { useAuth, ROLES } from "../context/AuthContext";
-import { ATTENDANCE, BY_LETTER } from "../data/attendance";
+import { ATTENDANCE, BY_LETTER, HALF_DAY_TYPES } from "../data/attendance";
 import { companyName } from "../data/companies";
 import useApi from "../hooks/useApi";
 import { saveCsv } from "../utils/download";
@@ -63,7 +63,7 @@ function Register({ rows, month, lastDay }) {
               </th>
               {days.map((day) => {
                 const letter = row.days[day - 1];
-                const label = letter === "?" ? "Not marked" : BY_LETTER[letter]?.label;
+                const label = letter === "?" ? "Not marked" : `${BY_LETTER[letter.split("-")[0]]?.label}${letter.includes("-") ? `, ${HALF_DAY_TYPES[letter.split("-")[1]].toLowerCase()} (${letter.split("-")[1]})` : ""}`;
                 return (
                   <td key={day} className="p-0">
                     {letter && (
@@ -72,10 +72,10 @@ function Register({ rows, month, lastDay }) {
                         className={`flex h-7 items-center justify-center rounded font-semibold ${
                           letter === "?"
                             ? "border border-dashed border-ink-300 text-ink-500 dark:border-ink-600 dark:text-ink-300"
-                            : BY_LETTER[letter].chip
+                            : BY_LETTER[letter.split("-")[0]].chip
                         }`}
                       >
-                        {letter}
+                        {letter.includes("-") ? <span className="text-center text-[9px] leading-[10px]">H<br />{letter.split("-")[1]}</span> : letter}
                       </span>
                     )}
                   </td>
@@ -227,7 +227,7 @@ export default function Reports() {
               spark={data.months.map((row) => row.rate)}
             />
             <StatCard label="Absent days" value={figures.now.ABSENT} note={compare(figures.now.ABSENT, figures.before.ABSENT, lastName)} tone={figures.now.ABSENT > figures.before.ABSENT ? "bad" : undefined} spark={data.months.map((row) => row.ABSENT)} />
-            <StatCard label="Leave days" value={figures.now.LEAVE} note={`${data.unpaidLeave} unpaid`} spark={data.months.map((row) => row.LEAVE)} />
+            <StatCard label="Leave days" value={figures.now.LEAVE} note={`${data.unpaidLeave} without pay`} spark={data.months.map((row) => row.LEAVE)} />
             <StatCard
               label="Days not marked"
               value={figures.unmarked}
@@ -291,7 +291,7 @@ export default function Reports() {
                 <ul className="flex flex-wrap gap-x-4 gap-y-1.5 px-5 pb-3 text-xs text-ink-600 dark:text-ink-300">
                   {STATUSES.map(([key, { letter, label, chip }]) => (
                     <li key={key} className="flex items-center gap-1.5">
-                      <span className={`flex h-5 w-5 items-center justify-center rounded text-[11px] font-semibold ${chip}`}>{letter}</span> {label}
+                      <span className={`flex h-5 min-w-5 px-0.5 items-center justify-center rounded text-[11px] font-semibold ${chip}`}>{letter}</span> {label}
                     </li>
                   ))}
                 </ul>

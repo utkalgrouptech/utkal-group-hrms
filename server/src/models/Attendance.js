@@ -14,6 +14,8 @@ const attendanceEditHistorySchema = new mongoose.Schema(
       enum: ["PRESENT", "ABSENT", "HALF_DAY", "LEAVE", "WEEKLY_OFF"],
       required: true,
     },
+    previousHalfDayType: { type: String, default: "" },
+    newHalfDayType: { type: String, default: "" },
     previousCheckIn: {
       type: String,
       default: "",
@@ -92,6 +94,10 @@ const attendanceSchema = new mongoose.Schema(
       enum: ["PRESENT", "ABSENT", "HALF_DAY", "LEAVE", "WEEKLY_OFF"],
       required: true,
     },
+
+    // Only for a half day: LP is loss of pay, PL is paid leave for the other
+    // half. Empty on half days from before the type existed.
+    halfDayType: { type: String, enum: ["", "LP", "PL"], default: "" },
 
     // Manually entered by Site HR in 24-hour HH:mm format.
     checkIn: {

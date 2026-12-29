@@ -8,7 +8,7 @@ import {
   normalizeDocumentName,
   getMissingRequiredDocuments,
 } from "../config/requiredDocuments.js";
-import { findApplicationProblem } from "../services/applicationCheck.js";
+import { findApplicationProblem, findSubmissionProblem } from "../services/applicationCheck.js";
 import { CHECKLIST } from "../services/joiningKitText.js";
 import { HttpError, handle } from "../utils/http.js";
 import { joiningKitFileName } from "../utils/joiningKitName.js";
@@ -164,6 +164,7 @@ export const getAllEmployees = async (req, res) => {
       isActive,
       status,
       company,
+      employmentType,
       page = 1,
       limit = 10,
     } = req.query;
@@ -198,6 +199,11 @@ export const getAllEmployees = async (req, res) => {
     // Site HR keeps the company of their own site
     if (company && req.admin.role !== "HR") {
       query["employmentDetails.company"] = company;
+    }
+
+    if (employmentType) {
+      query["employmentDetails.employmentType"] =
+        employmentType === "NONE" ? { $in: ["", null] } : employmentType;
     }
 
     // Filter by designation
@@ -716,7 +722,7 @@ export const submitEmployee = async (req, res) => {
       });
     }
 
-    const problem = await findApplicationProblem(employee);
+    const problem = await findSubmissionProblem(employee);
     if (problem) return res.status(400).json({ success: false, message: problem });
 
     employee.status = "SUBMITTED";
@@ -961,7 +967,7 @@ export const resubmitEmployee = async (req, res) => {
       });
     }
 
-    const problem = await findApplicationProblem(employee);
+    const problem = await findSubmissionProblem(employee);
     if (problem) return res.status(400).json({ success: false, message: problem });
 
     employee.status = "SUBMITTED";
@@ -2058,7 +2064,7 @@ export const getAttendanceRoster = async (req, res) => {
 
     const employees = await Employee.find(query)
       .select(
-        "employeeId personalDetails.name employmentDetails.company employmentDetails.clientSite employmentDetails.designation"
+        "employeeId personalDetails.name employmentDetails.company employmentDetails.clientSite employmentDetails.designation employmentDetails.employmentType"
       )
       .sort({ employeeId: 1 })
       .lean();
@@ -2313,7 +2319,7 @@ export const submitJoiningApplication = async (req, res) => {
       });
     }
 
-    const problem = await findApplicationProblem(employee);
+    const problem = await findSubmissionProblem(employee);
     if (problem) {
       cleanupFiles();
       return res.status(400).json({ success: false, message: problem });

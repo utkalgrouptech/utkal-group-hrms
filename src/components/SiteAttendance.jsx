@@ -23,7 +23,7 @@ const LEGEND = [
   ["90% or more", GOOD],
   ["75 to 89%", FAIR],
   ["Below 75%", POOR],
-  ["Day off", OFF],
+  ["Weekly off", OFF],
   ["Not marked", NONE],
 ];
 
@@ -41,7 +41,7 @@ const describe = (day, isToday) => {
     return [`${day.rate}%`, `${day.came}/${day.working}`, toneOf(day.rate), `${day.rate}%, ${day.came} of ${day.working} came${missing}`];
   }
   if (day.unmarked) return ["?", isToday ? "Not yet" : "", NONE, `${day.unmarked} not marked${isToday ? " yet" : ""}`];
-  if (day.off) return ["Off", "", OFF, "Day off"];
+  if (day.off) return ["WO", "", OFF, "Weekly off"];
   return ["", "", "", "Nobody to mark"];
 };
 
@@ -125,7 +125,7 @@ function SiteDay({ site, date, today, onClose }) {
             <li key={person.employeeId || person.employeeName} className="flex items-center justify-between gap-3 py-2.5">
               <Person name={person.employeeName} detail={[person.employeeId, times, person.remarks].filter(Boolean).join(" · ")} />
               <span className={`shrink-0 rounded-full px-2.5 py-0.5 text-xs font-semibold ${status?.chip || NONE}`}>
-                {status?.label || UNMARKED.label}
+                {status?.label || UNMARKED.label}{person.halfDayType && ` (${person.halfDayType})`}
               </span>
             </li>
           );

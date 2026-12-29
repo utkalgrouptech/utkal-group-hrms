@@ -1,4 +1,5 @@
 import { companyName } from "../config/companies.js";
+import { workMode } from "../config/workOptions.js";
 import { LOGO, NAVY, renderPdf } from "./pdf.js";
 
 const day = (date, options) => new Date(`${date}T00:00:00Z`).toLocaleDateString("en-IN", { timeZone: "UTC", ...options });
@@ -13,12 +14,13 @@ const cell = (person, date, isHoliday) => {
   if (person.leave[date] === "FULL") return { text: "Leave", color: "#3D43D6", bold: true, alignment: "center" };
   const duty = person.duties[date];
   if (!duty) return { text: isHoliday ? "Holiday" : "–", color: "#8A93AD", alignment: "center" };
-  if (duty.off) return { text: "Day off", color: "#58617D", fillColor: "#F1F3F8", alignment: "center" };
+  if (duty.off) return { text: "Weekly off", color: "#58617D", fillColor: "#F1F3F8", alignment: "center" };
   return {
     alignment: "center",
     stack: [
       { text: duty.shiftName, bold: true },
       { text: `${duty.startTime} to ${duty.endTime}`, fontSize: 7.5 },
+      { text: workMode(duty.workMode), fontSize: 7.5, bold: ["REMOTE", "HYBRID"].includes(duty.workMode), color: "#58617D" },
       ...(duty.post ? [{ text: duty.post, fontSize: 7.5, color: "#58617D" }] : []),
       ...(person.leave[date] ? [{ text: "Half-day leave", fontSize: 7.5, color: "#3D43D6" }] : []),
     ],

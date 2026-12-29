@@ -13,6 +13,7 @@ import attendanceRoutes from "./routes/attendanceRoutes.js";
 import employeeLoginRoutes from "./routes/employeeLoginRoutes.js";
 import leaveRoutes from "./routes/leaveRoutes.js";
 import meRoutes from "./routes/meRoutes.js";
+import teamRoutes from "./routes/teamRoutes.js";
 import machineRoutes, { iclockRoutes } from "./routes/machineRoutes.js";
 import deductionRoutes from "./routes/deductionRoutes.js";
 import dutyRoutes from "./routes/dutyRoutes.js";
@@ -60,6 +61,7 @@ app.use("/api/leaves", leaveRoutes);
 app.use("/api/employee-logins", employeeLoginRoutes);
 app.use("/api/me", meRoutes); // the employee's own page
 app.use("/api/tasks", taskRoutes);
+app.use("/api/team", teamRoutes);
 app.use("/api/machines", machineRoutes);
 app.use("/api/duties", dutyRoutes);
 app.use("/api/overtime", overtimeRoutes);

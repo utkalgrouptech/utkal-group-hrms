@@ -1,5 +1,6 @@
 // WhatsApp messages HR sends from their own WhatsApp. The server writes the
 // text and finds the number; HR presses Send, so no paid service is needed.
+import { workMode } from "../config/workOptions.js";
 import bcrypt from "bcryptjs";
 import crypto from "crypto";
 import { companyName } from "../config/companies.js";
@@ -17,7 +18,7 @@ import { whatsappNumber } from "../utils/phone.js";
 import { assertObjectId, findScopedEmployee, siteFilter, toEmployeeFilter } from "../utils/scope.js";
 
 const LINK_DAYS = 30;
-const LEAVE_NAMES = { EARNED: "earned", SICK: "sick", CASUAL: "casual", UNPAID: "unpaid" };
+const LEAVE_NAMES = { EARNED: "earned leave", SICK: "sick leave", CASUAL: "casual leave", UNPAID: "Leave Without Pay" };
 
 const inr = (value) => `₹${Number(value || 0).toLocaleString("en-IN")}`;
 const day = (value, extra = {}) =>
@@ -74,7 +75,7 @@ const WRITERS = {
     return {
       record: leave,
       lines: [
-        `Your ${LEAVE_NAMES[leave.type]} leave (${when}, ${length}) is *${leave.status.toLowerCase()}*.`,
+        `Your ${LEAVE_NAMES[leave.type]} (${when}, ${length}) is *${leave.status.toLowerCase()}*.`,
         ...(leave.status === "APPROVED" && !leave.halfDay ? [`Your duty starts again after ${day(leave.endDate)}.`] : []),
         ...(leave.status === "APPROVED" && leave.type === "UNPAID" ? ["These days are not paid."] : []),
         ...(leave.status === "REJECTED" ? [`Reason: ${leave.reviewRemarks}`] : []),
@@ -139,8 +140,8 @@ const WRITERS = {
         ...duties.map((duty) => {
           const date = day(duty.date, { weekday: "short", year: undefined });
           return duty.off
-            ? `${date}: day off`
-            : `${date}: ${duty.shiftName}, ${duty.startTime} to ${duty.endTime}${duty.post ? `, ${duty.post}` : ""}`;
+            ? `${date}: weekly off`
+            : `${date}: ${duty.shiftName}, ${duty.startTime} to ${duty.endTime}, ${workMode(duty.workMode)}${duty.post ? `, ${duty.post}` : ""}`;
         }),
       ],
     };

@@ -1,6 +1,10 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import api from "../api/axios";
+import DelegateTask from "../components/tasks/DelegateTask";
+import TaskDetails from "../components/tasks/TaskDetails";
+import Team from "../components/tasks/Team";
+import { AddAttachment, attachmentBody, doneDay, DuePill, KINDS, PRIORITY_TONES, taskDates } from "../components/tasks/taskParts";
 import ChartCard from "../components/charts/ChartCard";
 import ColumnChart from "../components/charts/ColumnChart";
 import RankedBars from "../components/charts/RankedBars";
@@ -21,31 +25,36 @@ import useApi from "../hooks/useApi";
 import { addDays, daysBetween, errorMessage, percent, plural, shortDay, titleCase, todayStr, topRows } from "../utils/format";
 
 const STATUSES = [["TO_DO", "To do"], ["IN_PROGRESS", "In progress"], ["DONE", "Done"]];
-const PRIORITY_TONES = { LOW: "gray", MEDIUM: "blue", HIGH: "red" };
 const PAGE_SIZE = 20;
 const COLUMN_SIZE = 8; // cards shown in a column before "Show more"
 
-// The day in India. Old finished tasks have no completedAt, only the last change.
-const doneDay = (task) =>
-  new Date(task.completedAt || task.updatedAt).toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
 const isLate = (task) => task.status !== "DONE" && task.dueDate < todayStr();
 const mondayOf = (date) => addDays(date, -((new Date(`${date}T00:00:00Z`).getUTCDay() + 6) % 7));
 
-function DuePill({ task }) {
-  if (task.status === "DONE") return <Pill tone="green">Done {shortDay(doneDay(task))}</Pill>;
-  const left = daysBetween(todayStr(), task.dueDate);
-  if (left < 0) return <Pill tone="red">{plural(-left, "day")} late</Pill>;
-  return <Pill tone={left ? "gray" : "orange"}>{left ? shortDay(task.dueDate) : "Today"}</Pill>;
-}
-
 const PRIORITIES = ["LOW", "MEDIUM", "HIGH"];
+
+// The dates, how many attachments a task has, and who had it before
+function Extras({ task, dates = true, className = "" }) {
+  const from = task.delegations?.at(-1)?.fromName;
+  const files = task.attachments.length;
+  if (!dates && !files && !from) return null;
+  return (
+    <p className={`flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-ink-500 dark:text-ink-300 ${className}`}>
+      {dates && <span>{taskDates(task)}</span>}
+      {files > 0 && <span className="inline-flex items-center gap-1"><Icon name="file" size={14} /> {plural(files, "attachment")}</span>}
+      {from && <span>Delegated by {from}</span>}
+    </p>
+  );
+}
 
 const emptyForm = () => ({
   title: "",
   description: "",
   employee: "",
   priority: "MEDIUM",
+  startDate: todayStr(),
   dueDate: todayStr(),
+  attachments: [], // sent after the task is saved
 });
 
 export default function Tasks() {
@@ -63,13 +72,19 @@ export default function Tasks() {
   // "Assign a task" on the dashboard opens the form straight away
   const [form, setForm] = useState(() => (params.has("new") ? emptyForm() : null)); // has _id when editing
   const [deleting, setDeleting] = useState(null);
+  const [viewingId, setViewingId] = useState("");
+  const [delegating, setDelegating] = useState(null);
+  const [message, setMessage] = useState("");
+  const viewing = tasks.find((task) => task._id === viewingId);
   const [saving, setSaving] = useState(false);
+  const draft = useRef(false); // an attachment is typed but not added
   const [actionError, setActionError] = useState("");
 
   const save = async (request, done = () => {}) => {
     try {
       setSaving(true);
       setActionError("");
+      setMessage("");
       await request();
       done();
       await reload();
@@ -82,15 +97,32 @@ export default function Tasks() {
 
   const submit = (e) => {
     e.preventDefault();
-    const { _id, ...body } = form;
-    save(
-      () => (_id ? api.patch(`/tasks/${_id}`, body) : api.post("/tasks", body)),
-      () => setForm(null)
+    const { _id, attachments, oldDates, ...body } = form;
+    if (body.startDate && body.dueDate < body.startDate) return setActionError("The end date cannot be before the start date.");
+    if (draft.current) return setActionError("Press Add to keep the attachment, or Cancel to leave it out.");
+    if (_id) return save(() => api.patch(`/tasks/${_id}`, body), () => setForm(null));
+
+    const missing = [];
+    return save(
+      async () => {
+        const { data: reply } = await api.post("/tasks", body);
+        // One after the other, so they keep their order
+        for (const item of attachments) {
+          await api.post(`/tasks/${reply.task._id}/attachments`, attachmentBody(item)).catch((err) => {
+            missing.push(`${item.file?.name || KINDS[item.kind][0]}: ${errorMessage(err, "could not be saved")}`);
+          });
+        }
+      },
+      () => {
+        setForm(null);
+        if (missing.length) setActionError(`The task is saved, but not every attachment. Open the task and add again: ${missing.join("; ")}`);
+      }
     );
   };
 
-  const openForm = (task) => {
+  const openForm = (task, employee = "") => {
     setActionError("");
+    setMessage("");
     setForm(
       task
         ? {
@@ -99,13 +131,23 @@ export default function Tasks() {
             description: task.description,
             employee: task.employee,
             priority: task.priority,
+            startDate: task.startDate || "",
             dueDate: task.dueDate,
+            oldDates: !task.startDate, // made before start dates existed
           }
-        : emptyForm()
+        : { ...emptyForm(), employee }
     );
   };
 
   const set = (key) => (e) => setForm({ ...form, [key]: e.target.value });
+  // The end date follows the start date until it is later
+  const setStart = ({ target: { value } }) =>
+    setForm({ ...form, startDate: value, dueDate: form.dueDate < value ? value : form.dueDate });
+  const openDelegate = (task) => {
+    setMessage("");
+    setViewingId("");
+    setDelegating(task);
+  };
 
   const today = todayStr();
   const open = tasks.filter((task) => task.status !== "DONE");
@@ -159,6 +201,8 @@ export default function Tasks() {
           disabled: saving,
           onClick: () => move(task, key),
         })),
+        { label: "Open", icon: "eye", onClick: () => setViewingId(task._id) },
+        task.status !== "DONE" && { label: "Delegate", icon: "swap", onClick: () => openDelegate(task) },
         { label: "Edit", icon: "edit", onClick: () => openForm(task) },
         {
           label: "Delete",
@@ -176,17 +220,27 @@ export default function Tasks() {
   return (
     <div className="space-y-5">
       <PageHeader title="Tasks" subtitle="Give work to people and follow it through.">
-        <Tabs value={view} onChange={setView} tabs={[["board", "Board"], ["list", "List"]]} />
+        <Tabs value={view} onChange={setView} tabs={[["board", "Board"], ["list", "List"], ["team", "Team"]]} />
         <button type="button" className="btn-primary" onClick={() => openForm()}>
           <Icon name="plus" size={16} /> Assign task
         </button>
       </PageHeader>
 
       <Notice>{error || (!form && !deleting && actionError)}</Notice>
+      <Notice type="success">{message}</Notice>
 
+      {view === "team" && (
+        <Team
+          isHQ={isHQ}
+          openTasks={Object.fromEntries(Object.values(people).map((person) => [person.key, person.value]))}
+          onAssign={(person) => openForm(null, person._id)}
+        />
+      )}
+
+      {view !== "team" && <>
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-3">
         <StatCard label="Overdue" value={data && late.length} note={data && (late.length ? `Oldest is ${plural(oldest, "day")} late` : "Nothing is late")} tone={late.length ? "bad" : "good"} icon="alert" />
-        <StatCard label="Due this week" value={data && thisWeek.length} note={data && (dueToday ? `${dueToday} due today` : "None due today")} tone={dueToday ? "warn" : undefined} icon="calendar" />
+        <StatCard label="Ending this week" value={data && thisWeek.length} note={data && (dueToday ? `${dueToday} ${dueToday === 1 ? "ends" : "end"} today` : "None ends today")} tone={dueToday ? "warn" : undefined} icon="calendar" />
         <StatCard label="Done on time" value={data && percent(onTime)} note={recent.length || !data ? "Last 30 days" : "Nothing finished in 30 days"} tone={onTime === null ? undefined : onTime >= 75 ? "good" : "warn"} icon="check" />
       </div>
 
@@ -224,7 +278,9 @@ export default function Tasks() {
                   {shown.map((task) => (
                     <li key={task._id} className="card p-4">
                       <div className="flex items-start justify-between gap-2">
-                        <h3 className="min-w-0 break-words font-semibold text-ink-900 dark:text-white">{task.title}</h3>
+                        <h3 className="min-w-0 break-words font-semibold text-ink-900 dark:text-white">
+                          <button type="button" className="text-left hover:underline" onClick={() => setViewingId(task._id)}>{task.title}</button>
+                        </h3>
                         <div className="-my-1.5 -mr-2 flex shrink-0 items-center">
                           <Pill tone={PRIORITY_TONES[task.priority]}>{titleCase(task.priority)}</Pill>
                           {menu(task)}
@@ -239,6 +295,7 @@ export default function Tasks() {
                         </span>
                         <DuePill task={task} />
                       </div>
+                      <Extras task={task} className="mt-1.5" />
                     </li>
                   ))}
                 </ul>
@@ -263,7 +320,7 @@ export default function Tasks() {
                   <th className="px-5 py-3">Task</th>
                   <th className="px-3 py-3">Person</th>
                   <th className="px-3 py-3">Priority</th>
-                  <th className="px-3 py-3">Due</th>
+                  <th className="px-3 py-3">Dates</th>
                   <th className="px-3 py-3">Status</th>
                   <th className="px-5 py-3"><span className="sr-only">Actions</span></th>
                 </tr>
@@ -272,12 +329,16 @@ export default function Tasks() {
                 {listed.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE).map((task) => (
                   <tr key={task._id} className="table-row">
                     <td className="max-w-[320px] px-5 py-2.5">
-                      <p className="font-medium text-ink-900 dark:text-white">{task.title}</p>
+                      <button type="button" className="text-left font-medium text-ink-900 hover:underline dark:text-white" onClick={() => setViewingId(task._id)}>{task.title}</button>
                       {task.description && <p className="truncate text-xs text-ink-500 dark:text-ink-300" title={task.description}>{task.description}</p>}
+                      <Extras task={task} dates={false} />
                     </td>
                     <td className="px-3 py-2.5"><Person name={task.employeeName} detail={isHQ ? task.clientSite : task.employeeId} /></td>
                     <td className="px-3 py-2.5"><Pill tone={PRIORITY_TONES[task.priority]}>{titleCase(task.priority)}</Pill></td>
-                    <td className="px-3 py-2.5"><DuePill task={task} /></td>
+                    <td className="px-3 py-2.5">
+                      <p className="mb-1 whitespace-nowrap text-[13px]">{taskDates(task)}</p>
+                      <DuePill task={task} />
+                    </td>
                     <td className="px-3 py-2.5">
                       <select className="input !w-auto" aria-label={`Status of ${task.title}`} value={task.status} disabled={saving} onChange={(event) => move(task, event.target.value)}>
                         {STATUSES.map(([key, label]) => <option key={key} value={key}>{label}</option>)}
@@ -318,6 +379,29 @@ export default function Tasks() {
           <RankedBars rows={openByPerson} />
         </ChartCard>
       </div>
+      </>}
+
+      {viewing && (
+        <TaskDetails
+          task={viewing}
+          onChanged={reload}
+          onEdit={() => { setViewingId(""); openForm(viewing); }}
+          onDelegate={() => openDelegate(viewing)}
+          onClose={() => setViewingId("")}
+        />
+      )}
+      {delegating && (
+        <DelegateTask
+          task={delegating}
+          isHQ={isHQ}
+          onClose={() => setDelegating(null)}
+          onDone={async (text) => {
+            setDelegating(null);
+            setMessage(text);
+            await reload();
+          }}
+        />
+      )}
 
       <Modal
         open={!!form}
@@ -348,16 +432,40 @@ export default function Tasks() {
             </div>
             <div className="grid grid-cols-2 gap-3">
               <div>
+                <label className="label" htmlFor="task-start">Start date</label>
+                <input id="task-start" type="date" className="input" required={!form.oldDates} value={form.startDate} onChange={setStart} />
+              </div>
+              <div>
+                <label className="label" htmlFor="task-due">End date</label>
+                <input id="task-due" type="date" className="input" required min={form._id || form.startDate > today ? form.startDate : today} value={form.dueDate} onChange={set("dueDate")} />
+              </div>
+              <div className="col-span-2">
                 <label className="label" htmlFor="task-priority">Priority</label>
                 <select id="task-priority" className="input" value={form.priority} onChange={set("priority")}>
                   {PRIORITIES.map((p) => <option key={p} value={p}>{titleCase(p)}</option>)}
                 </select>
               </div>
-              <div>
-                <label className="label" htmlFor="task-due">Due date</label>
-                <input id="task-due" type="date" className="input" required value={form.dueDate} onChange={set("dueDate")} />
-              </div>
             </div>
+            {form.attachments ? (
+              <div>
+                <p className="label">Attachments (optional)</p>
+                {form.attachments.length > 0 && (
+                  <ul className="mb-2.5 space-y-1.5">
+                    {form.attachments.map((item, index) => (
+                      <li key={index} className="flex items-center justify-between gap-2 rounded-lg border border-ink-100 py-1 pl-3 pr-1 text-sm dark:border-ink-800">
+                        <span className="min-w-0 truncate text-ink-700 dark:text-ink-200"><strong>{KINDS[item.kind][0]}</strong> {item.file?.name || item.text}</span>
+                        <button type="button" className="btn-ghost shrink-0 !px-2" aria-label={`Remove ${item.file?.name || KINDS[item.kind][0]}`} onClick={() => setForm({ ...form, attachments: form.attachments.filter((other) => other !== item) })}>
+                          <Icon name="close" size={16} />
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                {form.attachments.length < 10 && <AddAttachment draft={draft} onAdd={(item) => setForm({ ...form, attachments: [...form.attachments, item] })} />}
+              </div>
+            ) : (
+              <p className="text-xs text-ink-500 dark:text-ink-300">Open the task to add or remove attachments.</p>
+            )}
             <Notice>{actionError}</Notice>
           </form>
         )}

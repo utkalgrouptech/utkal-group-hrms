@@ -67,7 +67,7 @@ const register = (items) => {
     ["Basic", "basic"], ["HRA", "hra"], ["Other allowances", "otherAllowances"],
     ["Overtime hours", "overtimeHours"], ["Overtime pay", "overtimePay"], ["Bonus", "bonus"],
     ["Gross earnings", "grossEarnings"], ["PF", "pf"], ["ESI", "esi"],
-    ["Professional tax", "professionalTax"],
+    ["Professional Tax", "professionalTax"],
     ["Fines", "fines"], ["Advances and recoveries", "recoveries"], ["Other deductions", "otherDeductions"],
     ["Total deductions", "totalDeductions"], ["Net pay", "netPay"],
   ];

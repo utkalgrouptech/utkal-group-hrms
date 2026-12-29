@@ -15,7 +15,7 @@ import useApi from "../hooks/useApi";
 import { downloadFile } from "../utils/download";
 import { errorMessage, formatDay, fullMonth, inr, plural, shortDay, todayStr, weekday } from "../utils/format";
 
-const LEAVE_TYPES = { CASUAL: "Casual leave", SICK: "Sick leave", EARNED: "Earned leave", UNPAID: "Unpaid leave" };
+const LEAVE_TYPES = { CASUAL: "Casual leave", SICK: "Sick leave", EARNED: "Earned leave", UNPAID: "Leave Without Pay" };
 const LEAVE_STATUS = {
   PENDING: ["Waiting", "orange"],
   APPROVED: ["Approved", "green"],
@@ -26,7 +26,7 @@ const ATTENDANCE = [
   ["PRESENT", "Present"],
   ["HALF_DAY", "Half days"],
   ["LEAVE", "Leave"],
-  ["ABSENT", "Absent"],
+  ["ABSENT", "Absent (not informed)"],
 ];
 const muted = "text-[13px] text-ink-500 dark:text-ink-300";
 const strong = "font-semibold text-ink-900 dark:text-white";
@@ -137,8 +137,8 @@ function AskLeave({ balance, siteHR, onClose, onDone }) {
 
 const dutyText = (day) => {
   if (day.leave) return ["On leave", ""];
-  if (day.shift && !day.off) return [`${day.start} to ${day.end}`, [day.shift, day.post].filter(Boolean).join(", ")];
-  return day.off ? ["Day off", ""] : ["Not planned yet", ""];
+  if (day.shift && !day.off) return [`${day.start} to ${day.end}`, [day.shift, day.mode, day.post].filter(Boolean).join(", ")];
+  return day.off ? ["Weekly off", ""] : ["Not planned yet", ""];
 };
 
 function Home({ onSaved }) {

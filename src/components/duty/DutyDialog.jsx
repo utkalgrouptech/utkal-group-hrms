@@ -11,6 +11,7 @@ export default function DutyDialog({ person, date, shifts, posts, onClose, onDon
   const known = shifts.some((shift) => shift._id === duty?.shift);
   const [form, setForm] = useState({
     shift: duty?.off ? "OFF" : known ? duty.shift : "",
+    workMode: duty?.workMode || "ONSITE",
     post: duty?.post || "",
     note: duty?.note || "",
   });

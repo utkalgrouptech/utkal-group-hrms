@@ -203,7 +203,7 @@ const joiningForm = (person, site) => {
       personalEmailAddress: `test.employee${index}@example.com`,
       declarationAccepted: true,
     },
-    employmentDetails: { ...site, joinedAt: joined, designation, siteLocation: town[0], offerLetterDate: addDays(joined, -10), offerLetterAcceptance: true },
+    employmentDetails: { ...site, joinedAt: joined, designation, employmentType: ["FULL_TIME", "FULL_TIME", "CONTRACT", "PART_TIME", "FREELANCE"][index % 5], siteLocation: town[0], offerLetterDate: addDays(joined, -10), offerLetterAcceptance: true },
     policyAcceptance: { termsAndConditions: true, leavePolicy: true, dutyAndOvertimePolicy: true, penaltiesAndPunishmentPolicy: true, acceptanceDate: joined, penaltiesDate: joined },
     assetsIssued: [["ID Card", ""], ["Paint", "32"], ["Shirt", "40"], ["Safety Shoe", "8"], ["Safety Helmet", "Free"], ["Safety Goggles", "Free"], ["Safety Mask", "Free"]].map(([product, size]) => ({ product, size, pair: "1", status: "New", confirmation: "Received" })),
     assetDeclaration: { receivedDate: joined },
@@ -309,14 +309,18 @@ const addTasks = async (hr, person, order) => {
   const offsets = [-5, 0, 3, -1, 7, 14];
   for (const extra of order % 2 ? [0] : [0, 1]) {
     const n = order + extra * 3;
-    await request(hr.token, "POST", "/tasks", {
+    const dueDate = addDays(today, offsets[(n + extra * 2) % 6]);
+    const { task } = await request(hr.token, "POST", "/tasks", {
       employee: person.id,
       title: TASKS[n % TASKS.length],
       description: "Test task",
       priority: ["HIGH", "MEDIUM", "LOW"][n % 3],
       status: ["TO_DO", "IN_PROGRESS", "DONE"][(n + extra) % 3],
-      dueDate: addDays(today, offsets[(n + extra * 2) % 6]),
+      startDate: addDays(dueDate, -7),
+      dueDate: dueDate < today ? today : dueDate,
     });
+    // A new task cannot end in the past, so late ones are moved afterwards.
+    if (dueDate < today) await request(hr.token, "PATCH", `/tasks/${task._id}`, { dueDate });
   }
 };
 
@@ -339,7 +343,7 @@ const addPayroll = async (hq, approved) => {
       basic: person.basic,
       hra: Math.round(person.basic * 0.25),
       otherAllowances: 1000 + (order % 3) * 500,
-      professionalTax: person.basic >= 15000 ? 200 : 125,
+      professionalTax: person.basic >= 15000 ? 200 : 0,
       pfEnabled: order % 5 !== 4,
       esiEnabled: person.basic <= 16000,
     });

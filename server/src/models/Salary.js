@@ -15,7 +15,7 @@ const salarySchema = new mongoose.Schema(
     basic: { ...amount, required: true },
     hra: amount,
     otherAllowances: amount,
-    professionalTax: amount,
+    professionalTax: amount, // 0 = not deducted
     pfEnabled: { type: Boolean, default: false },
     esiEnabled: { type: Boolean, default: false },
     updatedBy: adminRef,

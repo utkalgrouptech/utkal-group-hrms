@@ -1,4 +1,5 @@
 import mongoose from "mongoose";
+import { WORK_MODES } from "../config/workOptions.js";
 import { employeeFields, adminRef } from "./employeeFields.js";
 
 // What one person does on one day. The shift's times are copied, so changing a
@@ -13,6 +14,7 @@ const dutySchema = new mongoose.Schema(
     startTime: { type: String, default: "" },
     endTime: { type: String, default: "" },
     breakMinutes: { type: Number, default: 0 },
+    workMode: { type: String, enum: Object.keys(WORK_MODES), default: "ONSITE" },
     // Where or as what, such as "Main gate"
     post: { type: String, trim: true, default: "", maxlength: 80 },
     note: { type: String, trim: true, default: "", maxlength: 200 },

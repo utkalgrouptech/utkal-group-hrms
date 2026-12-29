@@ -3,6 +3,7 @@ import mongoose from "mongoose";
 import Attendance from "../models/Attendance.js";
 import Employee from "../models/Employee.js";
 import { isValidDate, joiningDate, todayIST } from "../utils/dates.js";
+import { HALF_DAY_TYPES, releaseHalfDay, settleHalfDay } from "../services/halfDay.js";
 import { PAYSLIP_LOCKED, findPayslipLocks } from "../services/payrollLock.js";
 
 const ATTENDANCE_STATUSES = [
@@ -19,6 +20,9 @@ const isValidTime = (time) => {
     (time === "" || /^([01]\d|2[0-3]):([0-5]\d)$/.test(time))
   );
 };
+
+const HALF_DAY_TYPE = "Choose LP or PL for a half day";
+const isHalfDayType = (type) => type === "" || HALF_DAY_TYPES.includes(type);
 
 const FUTURE_DATE = "Attendance cannot be marked for a future date";
 const SAME_TIMES = "Check-in and check-out cannot be the same time";
@@ -63,6 +67,7 @@ export const markAttendance = async (req, res) => {
       checkIn = "",
       checkOut = "",
       remarks = "",
+      halfDayType = "",
     } = req.body;
 
     if (!employee || !mongoose.isValidObjectId(employee)) {
@@ -84,6 +89,10 @@ export const markAttendance = async (req, res) => {
         success: false,
         message: "Invalid attendance status",
       });
+    }
+
+    if (!isHalfDayType(halfDayType)) {
+      return res.status(400).json({ success: false, message: HALF_DAY_TYPE });
     }
 
 if (!isValidTime(checkIn) || !isValidTime(checkOut)) {
@@ -144,6 +153,7 @@ if (!isValidTime(checkIn) || !isValidTime(checkOut)) {
       return res.status(409).json({ success: false, message: PAYSLIP_LOCKED });
     }
 
+    const marked = await Attendance.exists({ employee: employeeRecord._id, attendanceDate });
     const attendance = await Attendance.create({
       employee: employeeRecord._id,
       employeeId: employeeRecord.employeeId,
@@ -152,6 +162,10 @@ if (!isValidTime(checkIn) || !isValidTime(checkOut)) {
       clientSite,
       attendanceDate,
       status,
+      halfDayType:
+        status === "HALF_DAY" && !marked
+          ? await settleHalfDay({ employee: employeeRecord, date: attendanceDate, type: halfDayType, admin: req.admin })
+          : "",
       checkIn,
       checkOut,
       remarks,
@@ -169,6 +183,10 @@ if (!isValidTime(checkIn) || !isValidTime(checkOut)) {
         success: false,
         message: "Attendance has already been marked for this employee on this date",
       });
+    }
+
+    if (error.status) {
+      return res.status(error.status).json({ success: false, message: error.message });
     }
 
     console.error("Mark Attendance Error:", error.message);
@@ -227,7 +245,7 @@ export const markBulkAttendance = async (req, res) => {
         continue;
       }
 
-      const { employee, status, checkIn = "", checkOut = "", remarks = "" } = record;
+      const { employee, status, checkIn = "", checkOut = "", remarks = "", halfDayType = "" } = record;
 
       if (!employee || !mongoose.isValidObjectId(employee)) {
         failed.push({
@@ -274,6 +292,11 @@ export const markBulkAttendance = async (req, res) => {
         continue;
       }
 
+      if (!isHalfDayType(halfDayType)) {
+        failed.push({ index: i, employee, reason: HALF_DAY_TYPE });
+        continue;
+      }
+
       if (typeof remarks !== "string") {
         failed.push({
           index: i,
@@ -287,6 +310,7 @@ export const markBulkAttendance = async (req, res) => {
         index: i,
         employee,
         status,
+        halfDayType,
         checkIn,
         checkOut,
         remarks,
@@ -379,6 +403,22 @@ export const markBulkAttendance = async (req, res) => {
         continue;
       }
 
+      let halfDayType = "";
+      if (record.status === "HALF_DAY") {
+        try {
+          halfDayType = await settleHalfDay({
+            employee: employeeRecord,
+            date: attendanceDate,
+            type: record.halfDayType,
+            admin: req.admin,
+          });
+        } catch (error) {
+          if (!error.status) throw error;
+          failed.push({ index: record.index, employee: record.employee, reason: error.message });
+          continue;
+        }
+      }
+
       recordsToInsert.push({
         employee: employeeRecord._id,
         employeeId: employeeRecord.employeeId,
@@ -387,6 +427,7 @@ export const markBulkAttendance = async (req, res) => {
         clientSite,
         attendanceDate,
         status: record.status,
+        halfDayType,
         checkIn: record.checkIn,
         checkOut: record.checkOut,
         remarks: record.remarks,
@@ -518,7 +559,7 @@ export const updateAttendance = async (req, res) => {
       });
     }
 
-    const allowedFields = ["status", "checkIn", "checkOut", "remarks", "reason"];
+    const allowedFields = ["status", "halfDayType", "checkIn", "checkOut", "remarks", "reason"];
     const suppliedFields = Object.keys(req.body || {});
 
     if (
@@ -527,7 +568,7 @@ export const updateAttendance = async (req, res) => {
     ) {
       return res.status(400).json({
         success: false,
-        message: "Only status, checkIn, checkOut, remarks and reason are allowed",
+        message: "Only status, halfDayType, checkIn, checkOut, remarks and reason are allowed",
       });
     }
 
@@ -547,7 +588,11 @@ export const updateAttendance = async (req, res) => {
       });
     }
 
-    const { status, checkIn, checkOut, remarks, reason } = req.body;
+    const { status, checkIn, checkOut, remarks, reason, halfDayType } = req.body;
+
+    if (halfDayType !== undefined && !isHalfDayType(halfDayType)) {
+      return res.status(400).json({ success: false, message: HALF_DAY_TYPE });
+    }
 
     if (status !== undefined && !ATTENDANCE_STATUSES.includes(status)) {
       return res.status(400).json({
@@ -585,7 +630,11 @@ export const updateAttendance = async (req, res) => {
       return res.status(409).json({ success: false, message: PAYSLIP_LOCKED });
     }
 
+    const isHalfDay = (status ?? attendance.status) === "HALF_DAY";
+    const newType = isHalfDay ? halfDayType || attendance.halfDayType : "";
+
     const hasActualChange =
+      newType !== attendance.halfDayType ||
       (status !== undefined && status !== attendance.status) ||
       (checkIn !== undefined && checkIn !== attendance.checkIn) ||
       (checkOut !== undefined && checkOut !== attendance.checkOut) ||
@@ -598,6 +647,14 @@ export const updateAttendance = async (req, res) => {
       });
     }
 
+    const day = { date: attendance.attendanceDate, admin: req.admin };
+    if (attendance.halfDayType === "PL" && newType !== "PL") {
+      await releaseHalfDay({ ...day, employee: attendance.employee });
+    }
+    const savedType = isHalfDay
+      ? await settleHalfDay({ ...day, employee: await Employee.findById(attendance.employee), type: newType })
+      : "";
+
     const previousStatus = attendance.status;
     const previousCheckIn = attendance.checkIn;
     const previousCheckOut = attendance.checkOut;
@@ -609,6 +666,8 @@ export const updateAttendance = async (req, res) => {
     attendance.editHistory.push({
       previousStatus,
       newStatus,
+      previousHalfDayType: attendance.halfDayType,
+      newHalfDayType: savedType,
       previousCheckIn,
       newCheckIn,
       previousCheckOut,
@@ -617,6 +676,7 @@ export const updateAttendance = async (req, res) => {
       reason,
     });
 
+    attendance.halfDayType = savedType;
     if (status !== undefined) attendance.status = status;
     if (checkIn !== undefined) attendance.checkIn = checkIn;
     if (checkOut !== undefined) attendance.checkOut = checkOut;
@@ -634,6 +694,10 @@ export const updateAttendance = async (req, res) => {
       attendance,
     });
   } catch (error) {
+    if (error.status) {
+      return res.status(error.status).json({ success: false, message: error.message });
+    }
+
     console.error("Update Attendance Error:", error.message);
 
     return res.status(500).json({

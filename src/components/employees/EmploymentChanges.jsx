@@ -1,6 +1,7 @@
 // What HQ can do with an approved employee: correct details, transfer, exit.
 import { useEffect, useState } from "react";
 import api from "../../api/axios";
+import { EMPLOYMENT_TYPES } from "../../data/workOptions";
 import { COMPANIES } from "../../data/companies";
 import { errorMessage, todayStr } from "../../utils/format";
 import FormField from "../ui/FormField";
@@ -90,6 +91,7 @@ const PERSONAL_FIELDS = [
   { path: "personalDetails.fatherMotherSpouseName", label: "Son / Daughter / Wife of" },
   { path: "personalDetails.dob", label: "Date of birth", type: "date", required: true },
   { path: "personalDetails.dateOfJoining", label: "Date of joining", type: "date", required: true },
+  { path: "employmentDetails.employmentType", label: "Employment type", options: Object.entries(EMPLOYMENT_TYPES) },
   { path: "personalDetails.bloodGroup", label: "Blood group", options: BLOOD_GROUPS },
   { path: "otherDetails.personalEmailAddress", label: "Personal email", type: "email" },
   { path: "whatsappNumber", label: "WhatsApp number", type: "tel", hint: "Empty = the phone number below" },
@@ -170,8 +172,8 @@ export function CorrectDetails({ employee, onClose, onDone }) {
                 {options && [
                   <option key="" value="">Not known</option>,
                   // Keep an older value that is not in the list
-                  ...[...new Set([...options, original[path]].filter(Boolean))].map((option) => (
-                    <option key={option}>{option}</option>
+                  ...(Array.isArray(options[0]) ? options : [...new Set([...options, original[path]].filter(Boolean))].map((option) => [option, option])).map(([key, name]) => (
+                    <option key={key} value={key}>{name}</option>
                   )),
                 ]}
               </FormField>

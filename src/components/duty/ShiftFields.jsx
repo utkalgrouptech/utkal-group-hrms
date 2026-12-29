@@ -1,8 +1,9 @@
+import { WORK_MODES } from "../../data/workOptions";
 import FormField from "../ui/FormField";
 
 const place = "duty-posts";
 
-// Shift, place and note: the same three questions for one day or for many.
+// Shift, work mode, place and note: the same questions for one day or for many.
 export default function ShiftFields({ form, shifts, posts, clearLabel, onChange }) {
   const set = (key) => (event) => onChange({ ...form, [key]: event.target.value });
   const working = !["OFF", "CLEAR"].includes(form.shift);
@@ -16,9 +17,14 @@ export default function ShiftFields({ form, shifts, posts, clearLabel, onChange 
             {shift.name}, {shift.startTime} to {shift.endTime}{shift.endTime < shift.startTime ? " (next day)" : ""}
           </option>
         ))}
-        <option value="OFF">Day off</option>
+        <option value="OFF">Weekly off</option>
         {clearLabel && <option value="CLEAR">{clearLabel}</option>}
       </FormField>
+      {working && (
+        <FormField label="Work mode" required value={form.workMode} onChange={set("workMode")}>
+          {Object.entries(WORK_MODES).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+        </FormField>
+      )}
       {working && (
         <div>
           <FormField label="Duty place (optional)" placeholder="Such as Main gate" list={place} maxLength={80} value={form.post} onChange={set("post")} />

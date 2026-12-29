@@ -1,4 +1,5 @@
 import Badge from "../ui/Badge";
+import { employmentType } from "../../data/workOptions";
 import { companyName } from "../../data/companies";
 import { documentLabel } from "../../utils/documentLabel";
 import { getMissingRequiredDocuments } from "../../../server/src/config/requiredDocuments.js";
@@ -105,6 +106,7 @@ export default function EmployeeDetails({ employee }) {
         title="Employment"
         rows={[
           ["Designation", job.designation],
+          ["Employment type", employmentType(job.employmentType) || "Not set"],
           ["Company", companyName(job.company)],
           ["Client site", job.clientSite],
           ["Site location", job.siteLocation],

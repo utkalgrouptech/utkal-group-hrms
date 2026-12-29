@@ -1,6 +1,7 @@
 
 import PageHeader from "../components/ui/PageHeader";
 import Notice from "../components/ui/Notice";
+import { EMPLOYMENT_TYPES } from "../data/workOptions";
 import { COMPANIES, companyName } from "../data/companies";
 import { useEffect, useId, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
@@ -167,6 +168,7 @@ const initialForm = {
     company: "",
     joinedAt: "",
     designation: "",
+    employmentType: "",
     clientSite: "",
     siteLocation: "",
     offerLetterDate: "",
@@ -1185,6 +1187,16 @@ const handleSubmit = async () => {
               updateSection("employmentDetails", "designation", value)
             }
             placeholder="Enter employee designation"
+          />
+
+          <SelectField
+            label="Employment type *"
+            value={form.employmentDetails.employmentType}
+            onChange={(value) =>
+              updateSection("employmentDetails", "employmentType", value)
+            }
+            options={Object.entries(EMPLOYMENT_TYPES).map(([value, label]) => ({ value, label }))}
+            placeholder="Choose the employment type"
           />
 
           <Field

@@ -1,7 +1,7 @@
 import { companyName } from "../config/companies.js";
 import { LOGO, NAVY, ORANGE, renderPdf } from "./pdf.js";
 
-const TYPES = { EARNED: "Earned leave", SICK: "Sick leave", CASUAL: "Casual leave", UNPAID: "Unpaid leave" };
+const TYPES = { EARNED: "Earned leave", SICK: "Sick leave", CASUAL: "Casual leave", UNPAID: "Leave Without Pay" };
 const STATUS = { PENDING: "Waiting for approval", APPROVED: "Approved", REJECTED: "Rejected", CANCELLED: "Cancelled" };
 const day = (value) =>
   new Date(typeof value === "string" ? `${value}T00:00:00Z` : value).toLocaleDateString("en-IN", {
